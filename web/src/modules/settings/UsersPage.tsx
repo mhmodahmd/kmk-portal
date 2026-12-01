@@ -79,9 +79,9 @@ export default function UsersPage() {
         <Card padded={false} className="min-w-0 flex-[3_1_520px] overflow-hidden">
           <div className="flex flex-wrap items-center gap-3 border-b border-line p-3.5">
             <label className="sr-only" htmlFor="user-search">{tr("بحث في المستخدمين")}</label>
-            <div className="flex h-10 flex-[1_1_220px] items-center gap-2 rounded-lg border border-line bg-bg px-3 text-muted">
+            <div className="flex h-10 min-w-0 max-w-full flex-[1_1_220px] items-center gap-2 rounded-lg border border-line bg-bg px-3 text-muted">
               <Icon name="search" size={18} />
-              <input id="user-search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tr("ابحث بالاسم أو اسم المستخدم")} className="h-full flex-1 bg-transparent text-fg outline-none" />
+              <input id="user-search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tr("ابحث بالاسم أو اسم المستخدم")} className="h-full w-0 min-w-0 flex-1 bg-transparent text-fg outline-none" />
             </div>
             <Checkbox label={tr("إظهار المعطّلين")} checked={showInactive} onChange={setShowInactive} />
           </div>

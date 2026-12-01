@@ -51,14 +51,14 @@ export function Dialog({ open, onClose, title, children, footer, wide, onSubmit 
   if (!open) return null;
   const body = (
     <>
-      <div className="overflow-y-auto px-5 pb-5">{children}</div>
+      <div className="min-w-0 overflow-y-auto overflow-x-hidden px-5 pb-5">{children}</div>
       {footer && <div className="flex flex-wrap gap-2 border-t border-line px-5 py-4">{footer}</div>}
     </>
   );
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId}
-        className={cx('kmk-in flex max-h-[92vh] w-full flex-col rounded-t-2xl sm:rounded-2xl bg-surface-2 border border-line shadow-xl', wide ? 'sm:max-w-2xl' : 'sm:max-w-md')}>
+        className={cx('kmk-in flex max-h-[92vh] w-full min-w-0 flex-col rounded-t-2xl sm:rounded-2xl bg-surface-2 border border-line shadow-xl', wide ? 'sm:max-w-2xl' : 'sm:max-w-md')}>
         <div className="flex items-center gap-3 px-5 pt-5 pb-3">
           <h2 id={titleId} className="m-0 flex-1 text-[18px] font-bold">{title}</h2>
           <button type="button" onClick={onClose} aria-label={tr("إغلاق")} className="-me-1.5 inline-flex h-11 w-11 items-center justify-center rounded-lg text-muted hover:bg-chip cursor-pointer sm:-me-0 sm:h-9 sm:w-9"><Icon name="x" /></button>

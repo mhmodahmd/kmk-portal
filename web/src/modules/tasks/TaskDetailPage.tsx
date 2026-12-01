@@ -126,7 +126,7 @@ export default function TaskDetailPage() {
             {can.work && (
               <form className="flex gap-2 border-t border-line px-5 py-3" onSubmit={(e) => { e.preventDefault(); if (newCheck.trim()) check.mutate({ taskId: t.id, text: newCheck.trim() }, { onSuccess: () => setNewCheck('') }); }}>
                 <input value={newCheck} onChange={(e) => setNewCheck(e.target.value)} maxLength={200} placeholder={tr("أضف بنداً…")} aria-label={tr("بند جديد")}
-                  className="h-9 flex-1 rounded-lg border border-line bg-surface px-3 outline-none focus:border-accent" />
+                  className="h-9 w-0 min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 outline-none focus:border-accent" />
                 <Button type="submit" size="sm" icon="plus" loading={check.isPending}>{tr("إضافة")}</Button>
               </form>
             )}

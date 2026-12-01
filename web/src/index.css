@@ -137,6 +137,11 @@
   }
   :focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
   button, input, select, textarea { font: inherit; color: inherit; }
+  /* المخفي للشاشة (sr-only) يتموضع داخل أبيه: لولا ذلك يُحسب موضعه من الصفحة فيخرج من صناديق التمرير
+     (حقول الملفات في صفوف الجداول) ويوسّع الصفحة على الجوال. الأدوات (absolute…) تغلبه لأنه في طبقة base */
+  :where(*:has(> .sr-only)) { position: relative; }
+  /* عناصر الشبكة لا تتجاوز عمودها: بدونه يأخذ العمود عرض أطول محتوى (جدول، سطر مقصوص) فتتسع الصفحة على الجوال */
+  :where(.grid) > * { min-width: 0; }
 }
 .num { font-variant-numeric: tabular-nums; }
 .ltr { direction: ltr; unicode-bidi: isolate; }

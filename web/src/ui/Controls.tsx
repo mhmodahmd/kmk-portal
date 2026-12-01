@@ -83,10 +83,10 @@ export function useStoredView<T extends string>(key: string, allowed: readonly T
 
 export function SearchBox({ value, onChange, placeholder, id }: { value: string; onChange: (v: string) => void; placeholder: string; id: string }) {
   return (
-    <div className="flex h-11 flex-[1_1_220px] items-center gap-2 rounded-lg border border-line bg-bg px-3 text-muted sm:h-10">
+    <div className="flex h-11 min-w-0 max-w-full flex-[1_1_220px] items-center gap-2 rounded-lg border border-line bg-bg px-3 text-muted sm:h-10">
       <label htmlFor={id} className="sr-only">{placeholder}</label>
       <Icon name="search" size={18} />
-      <input id={id} type="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className="h-full min-w-0 flex-1 bg-transparent text-fg outline-none" />
+      <input id={id} type="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className="h-full w-0 min-w-0 flex-1 bg-transparent text-fg outline-none" />
     </div>
   );
 }

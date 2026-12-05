@@ -12,6 +12,8 @@ var FILES_TYPES = {
   'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif',
   'image/heic': 'heic', 'image/heif': 'heif', 'application/pdf': 'pdf'
 };
+/** أسماء غير قياسية لأنواع مسموحة يرسلها بعض الجوالات والتطبيقات */
+var FILES_MIME_ALIAS = { 'image/jpg': 'image/jpeg', 'image/pjpeg': 'image/jpeg', 'image/x-png': 'image/png', 'image/heic-sequence': 'image/heic', 'image/heif-sequence': 'image/heif', 'application/x-pdf': 'application/pdf' };
 /** الامتداد ← النوع، لما لا يعلن المتصفح نوعه (HEIC مثلاً) */
 var FILES_EXT_MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', heic: 'image/heic', heif: 'image/heif', pdf: 'application/pdf' };
 
@@ -102,14 +104,11 @@ var Files = {
   decode_: function (p, opts) {
     opts = opts || {};
     var max = opts.maxBytes || FILES_MAX_BYTES;
-    var mime = String(p.mimeType || '').toLowerCase(), ext = Files.extOf_(p.fileName);
+    var declared = String(p.mimeType || '').toLowerCase().split(';')[0].trim(), ext = Files.extOf_(p.fileName);
+    declared = FILES_MIME_ALIAS[declared] || declared;
     var office = opts.office ? FILES_OFFICE[ext] || null : null;
-    if (office) mime = office.mime;
-    else if (opts.office && !FILES_TYPES[mime] && FILES_EXT_MIME[ext]) mime = FILES_EXT_MIME[ext];
-    if (!office && !FILES_TYPES[mime]) {
-      throw appError(opts.office ? 'نوع الملف غير مسموح. المسموح: PDF والصور وملفات Word وExcel وPowerPoint والنصوص.'
-        : 'نوع الملف غير مسموح. المسموح: صور (JPG/PNG/WEBP/HEIC) أو PDF.');
-    }
+    var notAllowed = opts.office ? 'نوع الملف غير مسموح. المسموح: PDF والصور وملفات Word وExcel وPowerPoint والنصوص.'
+      : 'نوع الملف غير مسموح. المسموح: صور (JPG/PNG/WEBP/HEIC) أو PDF.';
     var data = String(p.data || '').replace(/^data:[^,]*,/, '').replace(/\s/g, '');
     if (!data || !/^[A-Za-z0-9+\/=]+$/.test(data)) throw appError('بيانات الملف غير صالحة.');
     if (Math.floor(data.length * 3 / 4) > max + 3) throw appError('حجم الملف يتجاوز ' + Math.round(max / 1048576) + ' ميجابايت.');
@@ -117,10 +116,16 @@ var Files = {
     if (!bytes.length) throw appError('الملف فارغ.');
     if (office) {
       Files.officeCheck_(office, ext, bytes);
-      return { mime: mime, bytes: bytes, ext: ext, convert: office.convert };
+      return { mime: office.mime, bytes: bytes, ext: ext, convert: office.convert };
     }
-    if (!Files.signatureOk_(mime, bytes)) throw appError('محتوى الملف لا يطابق نوعه المعلن (' + FILES_TYPES[mime].toUpperCase() + ').');
-    return { mime: mime, bytes: bytes, ext: FILES_TYPES[mime], convert: '' };
+    // الصور و PDF: النوع من المحتوى نفسه. الجوالات تعلن أحياناً نوعاً غير قياسي (image/jpg) أو لا تعلن شيئاً،
+    // وبعضها يسمّي PNG بامتداد jpg. المرفوض ما ليس صورة أو PDF حقيقياً.
+    var real = Files.sniff_(bytes);
+    if (!real) {
+      var claimed = FILES_TYPES[declared] ? declared : FILES_EXT_MIME[ext] || '';
+      throw appError(claimed ? 'محتوى الملف لا يطابق نوعه المعلن (' + FILES_TYPES[claimed].toUpperCase() + ').' : notAllowed);
+    }
+    return { mime: real, bytes: bytes, ext: FILES_TYPES[real], convert: '' };
   },
 
   /** بايتات كنص لاتيني (بايت = حرف) للبحث فيها، على أجزاء حتى لا يتجاوز حد الوسائط */
@@ -232,6 +237,21 @@ var Files = {
   },
 
   /** أول بايتات الملف تطابق نوعه؟ */
+  /** نوع الصورة أو PDF من بصمة المحتوى، أو '' إن لم يكن منها. PDF قد يسبق ترويسته حتى 1024 بايت (المواصفة تسمح) */
+  sniff_: function (bytes) {
+    var b = function (i) { return bytes[i] < 0 ? bytes[i] + 256 : bytes[i]; };
+    var ascii = function (from, len) { var s = ''; for (var i = from; i < from + len && i < bytes.length; i++) s += String.fromCharCode(b(i)); return s; };
+    if (bytes.length < 12) return '';
+    if (b(0) === 0xFF && b(1) === 0xD8 && b(2) === 0xFF) return 'image/jpeg';
+    if (b(0) === 0x89 && ascii(1, 3) === 'PNG') return 'image/png';
+    if (ascii(0, 4) === 'GIF8') return 'image/gif';
+    if (ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP') return 'image/webp';
+    // HEIC: صندوق ftyp بعلامة صورة (لا فيديو MP4 الذي يشاركه البنية)
+    if (ascii(4, 4) === 'ftyp' && /^(heic|heix|hevc|hevx|heim|heis|mif1|msf1)$/.test(ascii(8, 4))) return ascii(8, 4) === 'mif1' || ascii(8, 4) === 'msf1' ? 'image/heif' : 'image/heic';
+    if (ascii(0, Math.min(1024, bytes.length)).indexOf('%PDF-') >= 0) return 'application/pdf';
+    return '';
+  },
+
   signatureOk_: function (mime, bytes) {
     var b = function (i) { return bytes[i] < 0 ? bytes[i] + 256 : bytes[i]; };
     var ascii = function (from, len) { var s = ''; for (var i = from; i < from + len && i < bytes.length; i++) s += String.fromCharCode(b(i)); return s; };

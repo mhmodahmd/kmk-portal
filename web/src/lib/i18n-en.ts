@@ -3024,7 +3024,8 @@ const EN: Record<string, string> = {
   "المستند في سلسلة اعتماد داخل النظام، والقرار من صفحة السلسلة.": "The document is in an approval chain inside the system; decide from the chain page.",
   "اعتُمد طلبك": "Your request was approved",
   "طلب للاطلاع": "A request for your information",
-  "أُلغيت سلسلة طلب كان بانتظارك": "The chain of a request awaiting you was cancelled"
+  "أُلغيت سلسلة طلب كان بانتظارك": "The chain of a request awaiting you was cancelled",
+  "على Chrome في الآيفون: إن لم تظهر بصمتك فاختر «المزيد من Chrome» في النافذة.": "On Chrome for iPhone: if your passkey doesn’t appear, choose “More from Chrome” in the sheet."
 };
 
 /**

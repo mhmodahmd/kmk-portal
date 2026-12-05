@@ -77,6 +77,9 @@ function LoginForm() {
   const [bioBusy, setBioBusy] = useState(false);
   const support = useDeviceSupport();
   const here = hasPasskeyHere();
+  // Chrome على الآيفون يحفظ المفتاح في مدير كلمات مرور Google، ونافذة iOS تخفيه تحت «المزيد من Chrome»
+  const iosChrome = /CriOS/.test(navigator.userAgent);
+  const chromeHint = tr("على Chrome في الآيفون: إن لم تظهر بصمتك فاختر «المزيد من Chrome» في النافذة.");
   // التحدي يُجلب مسبقاً لأن Safari يشترط بدء التحقق مباشرة بعد الضغطة
   const options = useQuery({
     queryKey: ['auth.passkey.options'], queryFn: () => api<{ challenge: string }>('auth.passkey.options'),
@@ -96,7 +99,7 @@ function LoginForm() {
     } catch (err) {
       const name = err instanceof DOMException ? err.name : '';
       setError(name === 'NotAllowedError'
-        ? tr("لم يكتمل الدخول بالبصمة. إن لم تفعّلها على هذا الجهاز بعد، ادخل بكلمة المرور ثم فعّلها من «ملفي».")
+        ? tr("لم يكتمل الدخول بالبصمة. إن لم تفعّلها على هذا الجهاز بعد، ادخل بكلمة المرور ثم فعّلها من «ملفي».") + (iosChrome ? ' ' + chromeHint : '')
         : err instanceof ApiError ? err.message : deviceErrorText(err));
       if (err instanceof ApiError && err.code === 'BAD_LOGIN') markPasskeyHere(false);
       void options.refetch();
@@ -125,6 +128,7 @@ function LoginForm() {
       {support === 'yes' && here && (
         <>
           <Button type="button" variant="primary" size="lg" icon="fingerprint" loading={bioBusy} disabled={busy} onClick={biometric}>{tr("الدخول بالبصمة")}</Button>
+          {iosChrome && <p className="m-0 -mt-2 text-[13px] text-muted">{chromeHint}</p>}
           <div className="flex items-center gap-3 text-[13px] text-muted"><span className="h-px flex-1 bg-line" />{tr("أو بكلمة المرور")}<span className="h-px flex-1 bg-line" /></div>
         </>
       )}

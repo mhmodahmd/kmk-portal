@@ -271,6 +271,10 @@ export function OpenCustodyDialog({ open, onClose, preset }: { open: boolean; on
 // ───────── سند يدوي أو طلب سند ─────────
 export function VoucherFormDialog({ open, onClose, request }: { open: boolean; onClose: () => void; request: boolean }) {
   const lk = useLookups();
+  const { user } = useAuth();
+  // سند قبض يدفعه مقدّم الطلب نفسه: اسمه في السند وتوقيعه في خانة «الدافع»
+  const [self, setSelf] = useState(false);
+  const sig = useApi<{ data: string }>('cus.signature.get', {}, { enabled: open && request && self });
   const [f, setF] = useState({ type: 'payment', partyName: '', amount: '', reason: '', date: '', paymentMethod: 'cash', chequeNo: '' });
   const [error, setError] = useState('');
   // المرفقات (الفاتورة، عرض السعر، إيصال التحويل) تُرفع بعد إنشاء السند مباشرة
@@ -278,7 +282,7 @@ export function VoucherFormDialog({ open, onClose, request }: { open: boolean; o
   const [uploading, setUploading] = useState(false);
   const qc = useQueryClient();
   const toast = useToast();
-  useEffect(() => { if (open) { setError(''); setPending([]); setF({ type: 'payment', partyName: '', amount: '', reason: '', date: lk.data?.today || '', paymentMethod: 'cash', chequeNo: '' }); } }, [open, lk.data?.today]);
+  useEffect(() => { if (open) { setError(''); setPending([]); setSelf(false); setF({ type: 'payment', partyName: '', amount: '', reason: '', date: lk.data?.today || '', paymentMethod: 'cash', chequeNo: '' }); } }, [open, lk.data?.today]);
   const ca = lk.data?.companyAccountantName || '';
   const viaCa = !request && !!ca && !lk.data?.isCompanyAccountant;
   const act = useAction<Record<string, unknown>, VoucherView>(request ? 'cus.voucher.request' : 'cus.voucher.create', {
@@ -299,7 +303,7 @@ export function VoucherFormDialog({ open, onClose, request }: { open: boolean; o
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   return (
     <Dialog open={open} onClose={onClose} title={request ? tr("طلب سند") : tr("إصدار سند")}
-      onSubmit={() => { setError(''); act.mutate(f, { onError: (e) => setError(e.message) }); }} footer={<><Button type="submit" variant="primary" className="flex-1" loading={act.isPending || uploading}>{request ? tr("إرسال الطلب") : tr("إصدار")}</Button>
+      onSubmit={() => { setError(''); act.mutate({ ...f, payerIsMe: request && self && f.type === 'receipt' }, { onError: (e) => setError(e.message) }); }} footer={<><Button type="submit" variant="primary" className="flex-1" loading={act.isPending || uploading}>{request ? tr("إرسال الطلب") : tr("إصدار")}</Button>
         <Button variant="ghost" onClick={onClose}>{tr("تراجع")}</Button></>}>
       <div className="flex flex-col gap-3">
         <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={tr("نوع السند")}>
@@ -310,7 +314,20 @@ export function VoucherFormDialog({ open, onClose, request }: { open: boolean; o
             </button>
           ))}
         </div>
-        <TextInput label={f.type === 'payment' ? tr("اسم المستلم") : tr("اسم الدافع")} required value={f.partyName} onChange={set('partyName')} />
+        {request && f.type === 'receipt' && (
+          <Checkbox label={tr("أنا الدافع: يُكتب اسمي في السند ويُطبع توقيعي")} checked={self} onChange={setSelf} />
+        )}
+        {request && self && f.type === 'receipt' ? (
+          <div className="flex flex-col gap-1 rounded-lg bg-bg px-3 py-2.5">
+            <span className="text-[12px] text-muted">{tr("اسم الدافع")}</span>
+            <span className="font-semibold">{user?.fullName}</span>
+            {sig.data && !sig.data.data && (
+              <span className="text-[13px] text-warn">{tr("لم تحفظ توقيعك بعد، فتبقى خانة «الدافع» فارغة في المطبوع. احفظه من «ملفي» ← توقيعي للمطبوعات.")}</span>
+            )}
+          </div>
+        ) : (
+          <TextInput label={f.type === 'payment' ? tr("اسم المستلم") : tr("اسم الدافع")} required value={f.partyName} onChange={set('partyName')} />
+        )}
         <div className="grid grid-cols-2 gap-3">
           <TextInput label={tr("المبلغ (د.ك)")} required inputMode="decimal" ltr value={f.amount} onChange={set('amount')} />
           {!request && <TextInput label={tr("تاريخ السند")} type="date" required max={lk.data?.today} value={f.date} onChange={set('date')} />}

@@ -116,3 +116,18 @@ test('files: voucher attachments — the requester attaches the invoice, the cha
   c.ok('cus.voucher.cancel', { id: v2.id }, c.T.ahmad);
   truthy(up(c.T.ahmad, v2.id).error.message.includes('ملغي'));
 });
+
+test('vouchers: a receipt the requester pays himself carries his name and his signature as the payer', () => {
+  const c = setup();
+  const SIG = 'data:image/png;base64,' + PNG;
+  c.ok('cus.signature.save', { data: SIG }, c.T.ahmad);
+  const v = c.ok('cus.voucher.request', { type: 'receipt', payerIsMe: true, partyName: 'أي اسم', amount: '7.5', reason: 'رد سلفة', paymentMethod: 'cash' }, c.T.ahmad);
+  eq([v.partyName, v.payerIsRequester, v.status], [c.emp.ahmad.fullName, true, 'requested'], 'his own name, still waiting for the accountant');
+  c.ok('cus.voucher.approve', { id: v.id }, c.T.huda);
+  const doc = c.ok('cus.voucher.get', { id: v.id }, c.T.ahmad);
+  eq(doc.signs.map((s) => s.label), ['الدافع', 'المحاسب', 'المدير'], 'no separate requester box');
+  eq(doc.signs[0].image, SIG);
+  // سند الصرف لا يتأثر بالخيار
+  const p = c.ok('cus.voucher.request', { type: 'payment', payerIsMe: true, partyName: 'مكتبة', amount: '3', reason: 'ورق', paymentMethod: 'cash' }, c.T.ahmad);
+  eq([p.partyName, p.payerIsRequester], ['مكتبة', false]);
+});

@@ -43,7 +43,8 @@ var CUS_SCHEMA = {
     ['pdfFileId', 'text'], ['createdBy', 'text'], ['createdAt', 'ts'], ['status', 'text'], ['cancelReason', 'text'],
     ['cancelledBy', 'text'], ['cancelledAt', 'ts'], ['approvedBy', 'text'], ['approvedAt', 'ts'], ['signedFileId', 'text'],
     ['signedAt', 'ts'], ['signedBy', 'text'], ['signedNote', 'text'], ['requestedBy', 'text'], ['requestedAt', 'ts'],
-    ['rejectReason', 'text'], ['rejectedBy', 'text'], ['rejectedAt', 'ts'], ['mgrSignId', 'text'], ['wfInstanceId', 'text']
+    ['rejectReason', 'text'], ['rejectedBy', 'text'], ['rejectedAt', 'ts'], ['mgrSignId', 'text'], ['wfInstanceId', 'text'],
+    ['payerUserId', 'text']
   ],
   SignLinks: [
     ['id', 'text'], ['kind', 'text'], ['targetId', 'text'], ['tokenHash', 'text'], ['managerName', 'text'], ['createdBy', 'text'],
@@ -1449,6 +1450,7 @@ var Vouchers = {
       rejectReason: v.rejectReason, rejectedByName: Custody.userName_(m, v.rejectedBy), rejectedAt: v.rejectedAt,
       signLink: v.status === 'signing' || v.status === 'active' ? Sign.info_('voucher', v.id, m) : null,
       attachments: Vouchers.attachments_(v.id).map(Custody.attachmentView_),
+      payerIsRequester: !!v.payerUserId,
       chain: v.status === 'signing' || v.wfInstanceId ? Custody.chainState_('cus.voucher', v.id, v.wfInstanceId, v.status === 'signing' && !v.signedAt) : null
     };
   },
@@ -1504,18 +1506,27 @@ var Vouchers = {
     return Vouchers.view_(withLock(function () { return Vouchers.create_(ctx, d); }), Custody.maps_());
   },
 
-  /** أي مستخدم يطلب سنداً عاماً (بلا رقم حتى يوافق المحاسب) */
+  /**
+   * أي مستخدم يطلب سنداً عاماً (بلا رقم حتى يوافق المحاسب).
+   * payerIsMe في سند القبض: مقدّم الطلب هو الدافع، فيُكتب اسمه ويُطبع توقيعه في خانة «الدافع». الاعتمادات كما هي.
+   */
   request: function (ctx, p) {
-    var d = Vouchers.input_(p || {});
+    p = p || {};
+    var self = bool_(p.payerIsMe) && p.type === 'receipt';
+    if (self) p = Object.assign({}, p, { partyName: Vouchers.selfName_(ctx) });
+    var d = Vouchers.input_(p);
     var now = nowIso();
     var v = Db.insert('custody', 'Vouchers', {
       type: d.type, number: '', date: d.date, partyName: d.partyName, amount: d.amount, amountInWords: Vouchers.amountInWords_(d.amount),
       reason: d.reason, paymentMethod: d.paymentMethod, chequeNo: d.chequeNo, createdBy: ctx.user.id, createdAt: now,
-      status: 'requested', requestedBy: ctx.user.id, requestedAt: now
+      status: 'requested', requestedBy: ctx.user.id, requestedAt: now, payerUserId: self ? ctx.user.id : ''
     });
     Audit.log(ctx.user, 'custody', 'voucher.request', 'Voucher', v.id, { type: d.type, amount: kwd_(d.amount), party: d.partyName });
     return Vouchers.view_(v, Custody.maps_());
   },
+
+  /** اسم المستخدم كما يُكتب في السند: اسمه في دليل الموظفين، وإلا اسم حسابه */
+  selfName_: function (ctx) { var emp = Staff.ofCtx_(ctx); return emp ? emp.fullName : ctx.user.fullName; },
 
   /**
    * لماذا لا يعتمد المستخدم هذا السند ('' إن كان يعتمده): لا يعتمد أحد طلبه ولا سند عهدته،
@@ -1659,10 +1670,10 @@ var Vouchers = {
     var m = Custody.maps_(), view = Vouchers.view_(v, m);
     var c = v.custodyId ? Db.get('custody', 'Custodies', v.custodyId) : null;
     var boxes = [];
-    if (view.requestedBy) boxes.push({ label: 'مقدّم الطلب', name: view.requestedByName, image: Custody.signatureOf_(view.requestedBy) });
+    if (view.requestedBy && view.requestedBy !== v.payerUserId) boxes.push({ label: 'مقدّم الطلب', name: view.requestedByName, image: Custody.signatureOf_(view.requestedBy) });
     var emp = c ? m.emps[c.employeeId] : null;
     var receiver = v.type === 'payment' && c && c.openVoucherId === v.id && c.receivedAt && emp ? Custody.signatureOf_(emp.userId) : '';
-    boxes.push({ label: v.type === 'payment' ? 'المستلم' : 'الدافع', name: v.partyName, image: receiver });
+    boxes.push({ label: v.type === 'payment' ? 'المستلم' : 'الدافع', name: v.partyName, image: v.payerUserId ? Custody.signatureOf_(v.payerUserId) : receiver });
     boxes.push({ label: 'المحاسب', name: view.approvedByName, image: view.approved ? Custody.signatureOf_(view.approvedBy) : '' });
     var link = v.mgrSignId ? m.links[v.mgrSignId] : null;
     boxes.push(v.wfInstanceId && v.signedBy && v.signedBy !== CUS.MANAGER ? Object.assign({ label: 'المدير' }, Custody.chainSigner_(v.signedBy, m))

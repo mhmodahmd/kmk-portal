@@ -3029,7 +3029,9 @@ const EN: Record<string, string> = {
   "الفاتورة أو عرض السعر أو إيصال التحويل: صورة أو PDF حتى 10 ميجابايت لكل ملف، وتُرفع بعد الحفظ.": "The invoice, quote or transfer receipt: an image or PDF up to 10 MB each, uploaded after saving.",
   "المرفق غير موجود.": "The attachment doesn't exist.",
   "السند ملغي أو مرفوض، لا تُضاف له مرفقات.": "The voucher is cancelled or rejected; attachments can't be added.",
-  "الحد الأقصى 10 مرفقات للسند.": "A voucher can have at most 10 attachments."
+  "الحد الأقصى 10 مرفقات للسند.": "A voucher can have at most 10 attachments.",
+  "أنا الدافع: يُكتب اسمي في السند ويُطبع توقيعي": "I'm the payer: my name goes on the voucher with my signature",
+  "لم تحفظ توقيعك بعد، فتبقى خانة «الدافع» فارغة في المطبوع. احفظه من «ملفي» ← توقيعي للمطبوعات.": "You haven't saved your signature yet, so the “Payer” box stays blank on the printout. Save it under “My profile” → My signature for printouts."
 };
 
 /**

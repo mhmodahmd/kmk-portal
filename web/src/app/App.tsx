@@ -94,6 +94,13 @@ const SubSettingsPage = lazy(() => import('../modules/subscribers/SubPages').the
 const SubFollowupPage = lazy(() => import('../modules/subscribers/SubFollowup').then((m) => ({ default: m.SubFollowupPage })));
 const SubReportsPage = lazy(() => import('../modules/subscribers/SubFollowup').then((m) => ({ default: m.SubReportsPage })));
 const UnsubPage = lazy(() => import('../modules/subscribers/UnsubPage'));
+const LinLayout = lazy(() => import('../modules/lines/shared').then((m) => ({ default: m.LinLayout })));
+const LinesIndex = lazy(() => import('../modules/lines/LinesPages').then((m) => ({ default: m.LinesIndex })));
+const MyLinesPage = lazy(() => import('../modules/lines/LinesPages').then((m) => ({ default: m.MyLinesPage })));
+const LinesListPage = lazy(() => import('../modules/lines/LinesPages').then((m) => ({ default: m.LinesListPage })));
+const LinePage = lazy(() => import('../modules/lines/LinesPages').then((m) => ({ default: m.LinePage })));
+const LinBillsPage = lazy(() => import('../modules/lines/BillsPage').then((m) => ({ default: m.BillsPage })));
+const LinSettingsPage = lazy(() => import('../modules/lines/SettingsPage'));
 
 const SOON: Record<string, { label: string; phase: number }> = {
   finance: { label: tr("المالية"), phase: 5 }
@@ -139,6 +146,9 @@ export default function App() {
   const sub = admin || !!roles.subscribers;
   const subStaff = admin || roles.subscribers === 'agent' || roles.subscribers === 'manager';
   const subMgr = admin || roles.subscribers === 'manager';
+  const lin = admin || !!roles.lines;
+  const linView = admin || roles.lines === 'viewer' || roles.lines === 'manager';
+  const linMgr = admin || roles.lines === 'manager';
   return (
     <HashRouter>
       {updateRequired && <UpdateBanner />}
@@ -247,6 +257,16 @@ export default function App() {
                 <Route path="reports" element={<SubReportsPage />} />
                 {subStaff && <Route path="s/:ref" element={<SubDetailPage />} />}
                 {subMgr && <Route path="settings" element={<SubSettingsPage />} />}
+              </Route>
+            )}
+            {lin && (
+              <Route path="/lines" element={<LinLayout />}>
+                <Route index element={<LinesIndex />} />
+                <Route path="me" element={<MyLinesPage />} />
+                {linView && <Route path="list" element={<LinesListPage />} />}
+                {linView && <Route path="l/:id" element={<LinePage />} />}
+                {linView && <Route path="bills" element={<LinBillsPage />} />}
+                {linMgr && <Route path="settings" element={<LinSettingsPage />} />}
               </Route>
             )}
             {!cor && <Route path="/correspondence/:id" element={<LetterDetailPage />} />}

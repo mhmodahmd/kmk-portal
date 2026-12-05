@@ -1,17 +1,24 @@
 /**
  * قراءة جدول من ملف Excel (.xlsx) أو CSV في المتصفح، دون مكتبات: الملف مضغوط ZIP يُفك بـ DecompressionStream،
- * وتُقرأ أول ورقة فيه صفوفاً من النصوص. يكفي لملفات التصدير البسيطة (ملف بوابة الدفع مثلاً).
+ * وتُقرأ أوراقه صفوفاً من النصوص. يكفي لملفات التصدير البسيطة (ملف بوابة الدفع مثلاً).
  */
 
 /** يعيد صفوف أول ورقة: string[][] (الخلايا الفارغة نصوص فارغة) */
 export async function readTable(file: File): Promise<string[][]> {
-  if (/\.csv$/i.test(file.name) || file.type === 'text/csv') return parseCsv(await file.text());
+  return (await readSheets(file, 1))[0].rows;
+}
+
+/** أوراق الملف بأسمائها بالترتيب (CSV ورقة واحدة)، أو أول limit منها */
+export async function readSheets(file: File, limit = 20): Promise<{ name: string; rows: string[][] }[]> {
+  if (/\.csv$/i.test(file.name) || file.type === 'text/csv') return [{ name: file.name, rows: parseCsv(await file.text()) }];
   const zip = await unzip(await file.arrayBuffer());
   const text = async (name: string) => (zip[name] ? new TextDecoder().decode(await zip[name]()) : '');
-  const sheetPath = await firstSheet(text, Object.keys(zip));
-  if (!sheetPath) throw new Error('bad-xlsx');
+  const sheets = (await sheetList(text, Object.keys(zip))).slice(0, limit);
+  if (!sheets.length) throw new Error('bad-xlsx');
   const shared = parseShared(await text('xl/sharedStrings.xml'));
-  return parseSheet(await text(sheetPath), shared);
+  const out: { name: string; rows: string[][] }[] = [];
+  for (const s of sheets) out.push({ name: s.name, rows: parseSheet(await text(s.path), shared) });
+  return out;
 }
 
 type Entry = () => Promise<Uint8Array>;
@@ -50,20 +57,18 @@ async function unzip(buf: ArrayBuffer): Promise<Record<string, Entry>> {
 
 const xml = (s: string) => new DOMParser().parseFromString(s, 'application/xml');
 
-async function firstSheet(text: (n: string) => Promise<string>, names: string[]) {
+async function sheetList(text: (n: string) => Promise<string>, names: string[]): Promise<{ name: string; path: string }[]> {
   try {
     const wb = xml(await text('xl/workbook.xml'));
-    const rid = wb.getElementsByTagName('sheet')[0]?.getAttribute('r:id');
-    const rels = xml(await text('xl/_rels/workbook.xml.rels')).getElementsByTagName('Relationship');
-    for (const r of Array.from(rels)) {
-      if (r.getAttribute('Id') === rid) {
-        const t = r.getAttribute('Target') || '';
-        const path = t.startsWith('/') ? t.slice(1) : 'xl/' + t;
-        if (names.includes(path)) return path;
-      }
-    }
+    const rels = Array.from(xml(await text('xl/_rels/workbook.xml.rels')).getElementsByTagName('Relationship'));
+    const out = Array.from(wb.getElementsByTagName('sheet')).map((sheet, i) => {
+      const rel = rels.find((r) => r.getAttribute('Id') === sheet.getAttribute('r:id'));
+      const t = rel?.getAttribute('Target') || '';
+      return { name: sheet.getAttribute('name') || String(i + 1), path: t.startsWith('/') ? t.slice(1) : 'xl/' + t };
+    }).filter((s) => names.includes(s.path));
+    if (out.length) return out;
   } catch { /* نكمل بالبديل */ }
-  return names.filter((n) => /^xl\/worksheets\/[^/]+\.xml$/.test(n)).sort()[0] || '';
+  return names.filter((n) => /^xl\/worksheets\/[^/]+\.xml$/.test(n)).sort().map((path, i) => ({ name: String(i + 1), path }));
 }
 
 function parseShared(s: string): string[] {

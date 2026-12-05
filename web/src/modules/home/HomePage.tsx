@@ -13,7 +13,7 @@ import { cx } from '../../ui/cx';
 import { QuickTaskButton } from '../tasks/shared';
 import { QuickLetterButton } from '../correspondence/shared';
 
-const MODULE_ICONS: Record<string, IconName> = { attendance: 'clock', hr: 'users', custody: 'wallet', tasks: 'tasks', crm: 'crm', correspondence: 'mail', finance: 'finance' };
+const MODULE_ICONS: Record<string, IconName> = { attendance: 'clock', hr: 'users', custody: 'wallet', lines: 'phone', tasks: 'tasks', crm: 'crm', correspondence: 'mail', finance: 'finance' };
 const PHASE: Record<string, number> = { attendance: 1, hr: 1, custody: 2, tasks: 3, crm: 4, correspondence: 4, finance: 5 };
 
 interface Attention { kind: string; tone: 'bad' | 'warn' | 'info'; title: string; detail: string; link: string }

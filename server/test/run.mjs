@@ -23,5 +23,6 @@ import './workflow-everywhere.test.mjs';
 import './platforms.test.mjs';
 import './subscribers.test.mjs';
 import './dashboards.test.mjs';
+import './lines.test.mjs';
 
 await runAll();

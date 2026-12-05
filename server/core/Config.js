@@ -4,7 +4,7 @@
  */
 var APP = {
   NAME: 'KMK One',
-  VERSION: '0.17.1',
+  VERSION: '0.18.0',
   // أقدم إصدار واجهة مسموح به. الواجهة الأقدم تُطلب منها إعادة التحميل.
   MIN_CLIENT: '0.1.0',
   TZ: 'Asia/Kuwait',
@@ -46,6 +46,9 @@ var MODULES = [
   // متابعة المشتركين (0.11.0): من جدّد ومن لم يجدد، وبيانات التواصل مشفّرة
   { key: 'subscribers', label: 'المشتركون', enabled: true,
     roles: { viewer: 'مشاهد', agent: 'موظف متابعة', manager: 'مدير المتابعة' } },
+  // خطوط الهاتف (0.18.0): خطوط الشركة وفواتيرها الشهرية. كل مستخدم يرى خطه وفواتيره (docs/10)
+  { key: 'lines', label: 'خطوط الهاتف', enabled: true, defaultRole: 'holder',
+    roles: { holder: 'صاحب خط', viewer: 'مشاهد', manager: 'مسؤول الخطوط' } },
   { key: 'finance', label: 'المالية', enabled: false,
     roles: { viewer: 'مشاهد', accountant: 'محاسب', fmanager: 'مدير مالي' } }
 ];

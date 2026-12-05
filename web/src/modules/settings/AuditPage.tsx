@@ -53,13 +53,19 @@ const ACTIONS: Record<string, string> = {
   // المشتركون
   'contacts.import': tr("تحديث بيانات تواصل المشتركين"), 'reveal': tr("إظهار تواصل مشترك"), 'note': tr("ملاحظة على مشترك"), 'optout': tr("إيقاف رسائل مشترك"), 'optin': tr("إعادة تفعيل رسائل مشترك"),
   'assign': tr("إسناد مشتركين"), 'forget': tr("حذف بيانات مشترك بطلبه"), 'export': tr("تنزيل قائمة مشتركين"), 'retention.forget': tr("مسح تواصل بعد مدة الاحتفاظ"),
+  // خطوط الهاتف
+  'line.create': tr("إضافة خط هاتف"), 'line.update': tr("تعديل خط هاتف"), 'line.transfer': tr("نقل خط هاتف"), 'line.delete': tr("حذف خط هاتف"),
+  'bill.create': tr("إضافة فاتورة خط"), 'bill.update': tr("تعديل فاتورة خط"), 'bill.delete': tr("حذف فاتورة خط"), 'bills.import': tr("استيراد فاتورة زين"), 'register.import': tr("استيراد ملف الخطوط"),'bills.clear': tr("حذف فواتير شهر"),
+  'bills.paid': tr("سداد فواتير إلى زين"), 'bills.recovered': tr("تحصيل فواتير خطوط"), 'bills.unmark': tr("إلغاء تعليم فواتير"),
+  'person.save': tr("حفظ مستلم من خارج الموظفين"), 'person.delete': tr("حذف مستلم من خارج الموظفين"),
+  'party.save': tr("حفظ جهة دافعة"), 'party.delete': tr("حذف جهة دافعة"), 'lines.settings': tr("تعديل بيانات عقد زين"),
   // النظام
   'backup.run': tr("نسخة احتياطية يدوية"), 'migration.legacyAttendance': tr("نقل بيانات الحضور السابق"), 'migration.legacyCustody': tr("نقل بيانات العهد السابق"), 'migration.legacyCrm': tr("نقل بيانات العملاء السابق")
 };
 
 const MODULES: { value: string; label: string }[] = [
   { value: '', label: tr("الكل") }, { value: 'core', label: tr("النواة") }, { value: 'attendance', label: tr("الحضور") }, { value: 'hr', label: tr("الموارد البشرية") },
-  { value: 'custody', label: tr("العهد") }, { value: 'tasks', label: tr("المهام") }, { value: 'crm', label: tr("العملاء") }, { value: 'correspondence', label: tr("المراسلات") }, { value: 'platforms', label: tr("المنصات") }, { value: 'subscribers', label: tr("المشتركون") }, { value: 'system', label: tr("النظام") }
+  { value: 'custody', label: tr("العهد") }, { value: 'tasks', label: tr("المهام") }, { value: 'crm', label: tr("العملاء") }, { value: 'correspondence', label: tr("المراسلات") }, { value: 'platforms', label: tr("المنصات") }, { value: 'subscribers', label: tr("المشتركون") }, { value: 'lines', label: tr("خطوط الهاتف") }, { value: 'system', label: tr("النظام") }
 ];
 const MODULE_LABEL: Record<string, string> = Object.fromEntries(MODULES.filter((m) => m.value).map((m) => [m.value, m.label]));
 

@@ -8,7 +8,10 @@ import { Avatar, Badge, Card, EmptyState, ErrorBox, ListRow, Loader } from '../.
 import { Button } from '../../ui/Button';
 import { DataTable, Pager, SearchBox, Segmented, useTable } from '../../ui/Controls';
 import { ReasonDialog } from '../../ui/Decide';
-import { Dialog } from '../../ui/Overlay';
+import { Dialog, useToast } from '../../ui/Overlay';
+import { useQueryClient } from '@tanstack/react-query';
+import { api } from '../../lib/api';
+import { ACCEPT, filePayload, openFile } from './files';
 import { Icon } from '../../ui/Icon';
 import { Money, OpenCustodyDialog, SignActions, V_TONE, VoucherFormDialog, dateLabel, kwd, useCustodyRole, useLookups } from './shared';
 import type { CusRequest, VoucherView } from './types';
@@ -61,6 +64,18 @@ export function VouchersPage() {
   const signing = (q.data || []).find((v) => v.id === signingId) || null;
   const reject = useAction('cus.voucher.reject', { ...inv, success: tr("رُفض الطلب"), silentError: true });
   const cancel = useAction('cus.voucher.cancel', { ...inv, success: tr("أُلغي السند"), silentError: true });
+  const toast = useToast();
+  const qc = useQueryClient();
+  const [uploading, setUploading] = useState('');
+  const drive = !!lk.data?.drive;
+  const attach = async (voucherId: string, file?: File) => {
+    if (!file) return;
+    setUploading(voucherId);
+    try { await api('cus.voucher.attachment.upload', { voucherId, ...(await filePayload(file)) }); toast(tr("أُرفق الملف")); await qc.invalidateQueries({ queryKey: ['cus.voucher.list'] }); }
+    catch (e) { toast(e instanceof Error ? e.message : tr("تعذّر رفع الملف."), 'bad'); }
+    finally { setUploading(''); }
+  };
+  const view = (id: string) => openFile('cus.attachment.content', { id }).catch((e) => toast(e instanceof Error ? e.message : tr("تعذّر فتح الملف."), 'bad'));
   const rows = useMemo(() => (q.data || []).filter((v) => (!type || v.type === type) && (!search || (v.number + ' ' + v.partyName + ' ' + v.reason).includes(search.trim()))), [q.data, type, search]);
   const t = useTable(rows, { sort: { key: 'date', dir: 'desc' } });
   if (q.isError) return <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />;
@@ -83,7 +98,17 @@ export function VouchersPage() {
                 <td><span className="font-semibold">{v.typeLabel}</span><div className="text-[12px] text-muted num">{v.number || '—'}</div></td>
                 <td className="num whitespace-nowrap">{dateLabel(v.date)}</td>
                 <td>{v.partyName}</td>
-                <td className="max-w-[280px]"><div className="truncate" title={v.reason}>{v.reason}</div>{v.custodyId && <Link to={'/custody/' + v.custodyId} className="text-[12px] text-accent-fg no-underline">{v.custodyId}</Link>}</td>
+                <td className="max-w-[280px]"><div className="truncate" title={v.reason}>{v.reason}</div>{v.custodyId && <Link to={'/custody/' + v.custodyId} className="text-[12px] text-accent-fg no-underline">{v.custodyId}</Link>}
+                  {v.attachments.length > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {v.attachments.map((a) => (
+                        <button key={a.id} type="button" onClick={() => view(a.id)} title={a.fileName}
+                          className="inline-flex max-w-[180px] items-center gap-1 rounded-md bg-chip px-2 py-0.5 text-[12px] cursor-pointer hover:text-accent-fg">
+                          <Icon name="file" size={12} className="shrink-0" /><span className="truncate">{a.fileName}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}</td>
                 <td><Money fils={v.amount} strong /></td>
                 <td>
                   <Badge tone={V_TONE[v.status]}>{v.statusLabel}</Badge>
@@ -94,6 +119,12 @@ export function VouchersPage() {
                 </td>
                 <td className="text-left whitespace-nowrap">
                   {v.number && <Link to={'/custody/print/voucher/' + v.id} className="inline-flex min-h-11 items-center gap-1 px-2 text-accent-fg no-underline sm:min-h-8"><Icon name="printer" size={16} />{tr("طباعة")}</Link>}
+                  {v.canAttach && drive && (
+                    <label className="inline-flex min-h-11 cursor-pointer items-center gap-1 px-2 text-accent-fg sm:min-h-8">
+                      <Icon name={uploading === v.id ? 'refresh' : 'file'} size={16} />{uploading === v.id ? tr("جارٍ الرفع") : tr("إرفاق")}
+                      <input type="file" accept={ACCEPT} className="sr-only" disabled={!!uploading} onChange={(ev) => { attach(v.id, ev.target.files?.[0]); ev.target.value = ''; }} />
+                    </label>
+                  )}
                   {v.canApprove && <Button size="sm" variant="ghost" icon="check" loading={approve.isPending} onClick={() => approve.mutate({ id: v.id })}>{tr("اعتماد المحاسب")}</Button>}
                   {staff && v.status === 'signing' && <Button size="sm" variant="secondary" icon="key" onClick={() => setSigningId(v.id)}>{v.chain?.wf && (v.chain.wf.status === 'running' || v.chain.wf.status === 'returned') ? tr("اعتماد الإدارة") : tr("رابط المدير")}</Button>}
                   {v.canApprove && <Button size="sm" variant="ghost" icon="x" onClick={() => setActing({ v, kind: 'reject' })}>{tr("رفض")}</Button>}

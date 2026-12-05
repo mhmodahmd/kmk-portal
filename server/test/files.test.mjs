@@ -81,3 +81,38 @@ test('files: a custody migrated with a folder of the old system (shared read-onl
   c.ok('cus.attachment.upload', { expenseId: saved.expenseId, fileName: 'ثانية.pdf', mimeType: 'application/pdf', data: PDF }, c.T.ahmad);
   eq(c.srv.Db.get('custody', 'Custodies', c.cu.id).driveFolderId, now);
 });
+
+test('files: voucher attachments — the requester attaches the invoice, the chain approver opens it without a custody role', () => {
+  const c = setup();
+  const users = c.ok('users.list', {}, c.A).users;
+  const sara = users.find((x) => x.username === 'sara').id;
+  // مدير الشركة سارة بلا دور في العهد، وسلسلة السندات تمر بها
+  c.ok('settings.update', { company: { name: 'كي ام كي', managerUserId: sara } }, c.A);
+  const tpl = c.ok('wf.template.save', { module: 'system', name: 'السندات', steps: [{ name: 'مدير الشركة', kind: 'approve', assignee: { type: 'company_manager' } }] }, c.A).find((t) => t.name === 'السندات');
+  c.ok('wf.binding.save', { requestType: 'cus.voucher', templateId: tpl.id }, c.A);
+
+  const v = c.ok('cus.voucher.request', { type: 'payment', partyName: 'مكتبة الشرق', amount: '25', reason: 'قرطاسية', paymentMethod: 'cash' }, c.T.ahmad);
+  const up = (tok, voucherId, fileName = 'فاتورة.pdf') => c.call('cus.voucher.attachment.upload', { voucherId, fileName, mimeType: 'application/pdf', data: PDF }, tok);
+  const a = up(c.T.ahmad, v.id);
+  truthy(a.ok, 'the requester attaches: ' + JSON.stringify(a.error || ''));
+  const second = up(c.T.ahmad, v.id, 'عرض سعر.pdf').data;
+  let row = c.ok('cus.voucher.list', {}, c.T.ahmad).find((x) => x.id === v.id);
+  eq([row.attachments.length, row.canAttach], [2, true]);
+  c.ok('cus.attachment.delete', { id: second.id }, c.T.ahmad);
+  eq(c.ok('cus.voucher.list', {}, c.T.huda).find((x) => x.id === v.id).attachments.length, 1, 'the accountant sees it');
+  eq(c.ok('cus.attachment.content', { id: a.data.id }, c.T.huda).data, PDF);
+
+  // المحاسب يعتمد فيبدأ السند سلسلته، وسارة تفتح الفاتورة من صفحة السلسلة
+  c.ok('cus.voucher.approve', { id: v.id }, c.T.huda);
+  const inst = c.ok('cus.voucher.list', {}, c.T.huda).find((x) => x.id === v.id).chain.wf.instanceId;
+  const page = c.ok('wf.get', { instanceId: inst }, c.T.sara);
+  eq(page.entity.files.map((f) => f.fileName), [a.data.fileName]);
+  eq(c.ok('wf.file', { instanceId: inst, id: a.data.id }, c.T.sara).data, PDF);
+  eq(c.fail('cus.attachment.content', { id: a.data.id }, c.T.sara).code, 'FORBIDDEN', 'not through the custody module');
+  eq(c.fail('wf.file', { instanceId: inst, id: 'nope' }, c.T.sara).code, 'NOT_FOUND');
+
+  // الملغي لا تُضاف له مرفقات
+  const v2 = c.ok('cus.voucher.request', { type: 'receipt', partyName: 'عميل', amount: '5', reason: 'استرداد', paymentMethod: 'cash' }, c.T.ahmad);
+  c.ok('cus.voucher.cancel', { id: v2.id }, c.T.ahmad);
+  truthy(up(c.T.ahmad, v2.id).error.message.includes('ملغي'));
+});

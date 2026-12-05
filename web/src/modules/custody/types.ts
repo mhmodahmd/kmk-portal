@@ -34,6 +34,9 @@ export interface VoucherView {
   approved: boolean; approvedByName: string; approvedAt: string; signed: boolean; signedAt: string; signedNote: string; mgrSigned: boolean; hasSignedFile: boolean;
   signedByName: string; isOpening: boolean; requestedBy: string; requestedByName: string; requestedAt: string;
   rejectReason: string; rejectedByName: string; rejectedAt: string; signLink: SignLinkInfo | null; chain: ChainState | null;
+  attachments: Attachment[];
+  /** في القائمة: هل يرفق المستخدم ملفاً (مقدّم الطلب، المُصدر، المحاسب) */
+  canAttach?: boolean;
   /** في القائمة: هل يعتمده المستخدم الحالي (محاسب الشركة، أو أي محاسب إن لم يُحدَّد) */
   canApprove?: boolean;
 }

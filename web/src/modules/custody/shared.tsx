@@ -112,7 +112,6 @@ export function ExpenseDialog({ open, onClose, custodyId, expense }: { open: boo
   // المرفقات المختارة في النافذة تُرفع بعد حفظ البند مباشرة
   const [pending, setPending] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
-  const pick = useRef<HTMLInputElement>(null);
   const qc = useQueryClient();
   const toast = useToast();
   useEffect(() => {
@@ -130,11 +129,7 @@ export function ExpenseDialog({ open, onClose, custodyId, expense }: { open: boo
       const id = r.expenseId || expense?.id;
       if (id && pending.length) {
         setUploading(true);
-        let done = 0, failed = '';
-        for (const file of pending) {
-          try { await api('cus.attachment.upload', { expenseId: id, ...(await filePayload(file)) }); done++; }
-          catch (e) { failed = failed || (e instanceof Error ? e.message : tr("تعذّر رفع الملف.")); }
-        }
+        const { done, failed } = await uploadAll('cus.attachment.upload', { expenseId: id }, pending);
         setUploading(false);
         if (done) toast(done === 1 ? tr("أُرفق الملف") : tr("أُرفقت {0} ملفات", done));
         if (failed) toast(failed, 'bad');
@@ -143,8 +138,6 @@ export function ExpenseDialog({ open, onClose, custodyId, expense }: { open: boo
       onClose();
     }
   });
-  // FileList يفرغها المتصفح عند مسح قيمة الحقل: تُنسخ فوراً قبل تحديث الحالة
-  const addFiles = (list: FileList | null) => { const picked = Array.from(list || []); setPending((x) => [...x, ...picked].slice(0, 10)); };
   const set = (k: keyof ExpenseForm) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const isExp = f.entryType === 'expense';
   const L = lk.data;
@@ -183,29 +176,50 @@ export function ExpenseDialog({ open, onClose, custodyId, expense }: { open: boo
           </>
         )}
         {L?.drive && (
-          <div className="flex flex-col gap-2 rounded-lg border border-dashed border-line p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[13px] font-medium">{pending.length ? tr("المرفقات · {0}", pending.length) : expense ? tr("مرفقات إضافية (اختياري)") : tr("المرفقات (اختياري)")}</span>
-              <Button size="sm" variant="ghost" icon="plus" onClick={() => pick.current?.click()}>{tr("إضافة مرفقات")}</Button>
-              <input ref={pick} type="file" accept={ACCEPT} multiple className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
-            </div>
-            {pending.length ? (
-              <ul className="m-0 flex list-none flex-col gap-1 p-0">
-                {pending.map((file, i) => (
-                  <li key={file.name + i} className="flex items-center gap-2 text-[13px]">
-                    <Icon name="file" size={14} className="shrink-0 text-muted" /><span className="min-w-0 flex-1 truncate">{file.name}</span>
-                    <span className="num text-[12px] text-muted">{Math.max(1, Math.round(file.size / 1024))} KB</span>
-                    <button type="button" aria-label={tr("إزالة")} className="text-muted hover:text-bad cursor-pointer" onClick={() => setPending((x) => x.filter((_, j) => j !== i))}><Icon name="x" size={14} /></button>
-                  </li>
-                ))}
-              </ul>
-            ) : <span className="text-[12px] text-muted">{tr("صورة الفاتورة أو ملف PDF حتى 10 ميجابايت لكل ملف، وتُرفع بعد الحفظ.")}</span>}
-          </div>
+          <PendingFiles files={pending} onChange={setPending} title={expense ? tr("مرفقات إضافية (اختياري)") : tr("المرفقات (اختياري)")}
+            hint={tr("صورة الفاتورة أو ملف PDF حتى 10 ميجابايت لكل ملف، وتُرفع بعد الحفظ.")} />
         )}
         {error && <div role="alert" className="rounded-lg bg-bad-bg px-3 py-2.5 text-bad">{error}</div>}
       </div>
     </Dialog>
   );
+}
+
+// ───────── مرفقات تُختار في النافذة وتُرفع بعد الحفظ ─────────
+/** صور أو PDF حتى 10 ملفات. FileList يفرغها المتصفح عند مسح قيمة الحقل: تُنسخ فوراً */
+export function PendingFiles({ files, onChange, title, hint }: { files: File[]; onChange: (f: File[]) => void; title: string; hint: string }) {
+  const pick = useRef<HTMLInputElement>(null);
+  const add = (list: FileList | null) => { const picked = Array.from(list || []); onChange([...files, ...picked].slice(0, 10)); };
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-dashed border-line p-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[13px] font-medium">{files.length ? tr("المرفقات · {0}", files.length) : title}</span>
+        <Button size="sm" variant="ghost" icon="plus" onClick={() => pick.current?.click()}>{tr("إضافة مرفقات")}</Button>
+        <input ref={pick} type="file" accept={ACCEPT} multiple className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
+      </div>
+      {files.length ? (
+        <ul className="m-0 flex list-none flex-col gap-1 p-0">
+          {files.map((file, i) => (
+            <li key={file.name + i} className="flex items-center gap-2 text-[13px]">
+              <Icon name="file" size={14} className="shrink-0 text-muted" /><span className="min-w-0 flex-1 truncate">{file.name}</span>
+              <span className="num text-[12px] text-muted">{Math.max(1, Math.round(file.size / 1024))} KB</span>
+              <button type="button" aria-label={tr("إزالة")} className="text-muted hover:text-bad cursor-pointer" onClick={() => onChange(files.filter((_, j) => j !== i))}><Icon name="x" size={14} /></button>
+            </li>
+          ))}
+        </ul>
+      ) : <span className="text-[12px] text-muted">{hint}</span>}
+    </div>
+  );
+}
+
+/** يرفع الملفات واحداً واحداً، ويعيد عدد ما نجح وأول خطأ */
+export async function uploadAll(action: string, extra: Record<string, unknown>, files: File[]) {
+  let done = 0, failed = '';
+  for (const file of files) {
+    try { await api(action, { ...extra, ...(await filePayload(file)) }); done++; }
+    catch (e) { failed = failed || (e instanceof Error ? e.message : tr("تعذّر رفع الملف.")); }
+  }
+  return { done, failed };
 }
 
 // ───────── فتح عهدة (المحاسب) ─────────
@@ -259,17 +273,33 @@ export function VoucherFormDialog({ open, onClose, request }: { open: boolean; o
   const lk = useLookups();
   const [f, setF] = useState({ type: 'payment', partyName: '', amount: '', reason: '', date: '', paymentMethod: 'cash', chequeNo: '' });
   const [error, setError] = useState('');
-  useEffect(() => { if (open) { setError(''); setF({ type: 'payment', partyName: '', amount: '', reason: '', date: lk.data?.today || '', paymentMethod: 'cash', chequeNo: '' }); } }, [open, lk.data?.today]);
+  // المرفقات (الفاتورة، عرض السعر، إيصال التحويل) تُرفع بعد إنشاء السند مباشرة
+  const [pending, setPending] = useState<File[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const qc = useQueryClient();
+  const toast = useToast();
+  useEffect(() => { if (open) { setError(''); setPending([]); setF({ type: 'payment', partyName: '', amount: '', reason: '', date: lk.data?.today || '', paymentMethod: 'cash', chequeNo: '' }); } }, [open, lk.data?.today]);
   const ca = lk.data?.companyAccountantName || '';
   const viaCa = !request && !!ca && !lk.data?.isCompanyAccountant;
   const act = useAction<Record<string, unknown>, VoucherView>(request ? 'cus.voucher.request' : 'cus.voucher.create', {
-    invalidate: ['cus.voucher.list', 'cus.home'], silentError: true, onSuccess: onClose,
+    invalidate: ['cus.voucher.list', 'cus.home'], silentError: true,
+    onSuccess: async (v) => {
+      if (pending.length) {
+        setUploading(true);
+        const { done, failed } = await uploadAll('cus.voucher.attachment.upload', { voucherId: v.id }, pending);
+        setUploading(false);
+        if (done) toast(done === 1 ? tr("أُرفق الملف") : tr("أُرفقت {0} ملفات", done));
+        if (failed) toast(failed, 'bad');
+        await qc.invalidateQueries({ queryKey: ['cus.voucher.list'] });
+      }
+      onClose();
+    },
     success: (v) => (v.status === 'requested' ? (ca ? tr("أُرسل السند إلى محاسب الشركة ({0}) لاعتماده", ca) : tr("أُرسل طلب السند إلى المحاسب")) : tr("صدر السند، وهو بانتظار اعتماد المدير"))
   });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   return (
     <Dialog open={open} onClose={onClose} title={request ? tr("طلب سند") : tr("إصدار سند")}
-      onSubmit={() => { setError(''); act.mutate(f, { onError: (e) => setError(e.message) }); }} footer={<><Button type="submit" variant="primary" className="flex-1" loading={act.isPending}>{request ? tr("إرسال الطلب") : tr("إصدار")}</Button>
+      onSubmit={() => { setError(''); act.mutate(f, { onError: (e) => setError(e.message) }); }} footer={<><Button type="submit" variant="primary" className="flex-1" loading={act.isPending || uploading}>{request ? tr("إرسال الطلب") : tr("إصدار")}</Button>
         <Button variant="ghost" onClick={onClose}>{tr("تراجع")}</Button></>}>
       <div className="flex flex-col gap-3">
         <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={tr("نوع السند")}>
@@ -293,6 +323,7 @@ export function VoucherFormDialog({ open, onClose, request }: { open: boolean; o
         <p className="m-0 text-[13px] text-muted">{request || viaCa
           ? (ca ? tr("يحصل السند على رقمه بعد اعتماد محاسب الشركة ({0})، ثم يعتمده المدير عبر رابط فيصبح سارياً.", ca) : tr("يحصل السند على رقمه بعد اعتماد المحاسب، ثم يعتمده المدير عبر رابط فيصبح سارياً."))
           : tr("يصدر السند باعتمادك وتوقيعك، ثم يعتمده المدير عبر رابط فيصبح سارياً.")}</p>
+        {lk.data?.drive && <PendingFiles files={pending} onChange={setPending} title={tr("المرفقات (اختياري)")} hint={tr("الفاتورة أو عرض السعر أو إيصال التحويل: صورة أو PDF حتى 10 ميجابايت لكل ملف، وتُرفع بعد الحفظ.")} />}
         {error && <div role="alert" className="rounded-lg bg-bad-bg px-3 py-2.5 text-bad">{error}</div>}
       </div>
     </Dialog>

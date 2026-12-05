@@ -3025,7 +3025,11 @@ const EN: Record<string, string> = {
   "اعتُمد طلبك": "Your request was approved",
   "طلب للاطلاع": "A request for your information",
   "أُلغيت سلسلة طلب كان بانتظارك": "The chain of a request awaiting you was cancelled",
-  "على Chrome في الآيفون: إن لم تظهر بصمتك فاختر «المزيد من Chrome» في النافذة.": "On Chrome for iPhone: if your passkey doesn’t appear, choose “More from Chrome” in the sheet."
+  "على Chrome في الآيفون: إن لم تظهر بصمتك فاختر «المزيد من Chrome» في النافذة.": "On Chrome for iPhone: if your passkey doesn’t appear, choose “More from Chrome” in the sheet.",
+  "الفاتورة أو عرض السعر أو إيصال التحويل: صورة أو PDF حتى 10 ميجابايت لكل ملف، وتُرفع بعد الحفظ.": "The invoice, quote or transfer receipt: an image or PDF up to 10 MB each, uploaded after saving.",
+  "المرفق غير موجود.": "The attachment doesn't exist.",
+  "السند ملغي أو مرفوض، لا تُضاف له مرفقات.": "The voucher is cancelled or rejected; attachments can't be added.",
+  "الحد الأقصى 10 مرفقات للسند.": "A voucher can have at most 10 attachments."
 };
 
 /**

@@ -35,7 +35,7 @@ var CUS_SCHEMA = {
   ],
   Attachments: [
     ['id', 'text'], ['custodyId', 'text'], ['expenseId', 'text'], ['fileName', 'text'], ['driveFileId', 'text'], ['url', 'text'],
-    ['mimeType', 'text'], ['uploadedBy', 'text'], ['uploadedAt', 'ts'], ['fileSize', 'num']
+    ['mimeType', 'text'], ['uploadedBy', 'text'], ['uploadedAt', 'ts'], ['fileSize', 'num'], ['voucherId', 'text']
   ],
   Vouchers: [
     ['id', 'text'], ['type', 'text'], ['number', 'text'], ['date', 'date'], ['custodyId', 'text'], ['partyName', 'text'],
@@ -751,6 +751,7 @@ var Custody = {
 
   attachmentDelete: function (ctx, p) {
     var a = Db.getOrThrow('custody', 'Attachments', p && p.id, 'المرفق');
+    if (a.voucherId) return Vouchers.attachmentDelete_(ctx, a);
     var c = Custody.visible_(ctx, a.custodyId);
     Custody.assertEditable_(ctx, c);
     Files.trash_(a.driveFileId);
@@ -763,7 +764,8 @@ var Custody = {
 
   attachmentContent: function (ctx, p) {
     var a = Db.getOrThrow('custody', 'Attachments', p && p.id, 'المرفق');
-    Custody.visible_(ctx, a.custodyId);
+    if (a.voucherId) Vouchers.visible_(ctx, a.voucherId);
+    else Custody.visible_(ctx, a.custodyId);
     return Files.content_(a.driveFileId, a.fileName, a.mimeType);
   },
 
@@ -1163,8 +1165,15 @@ var Custody = {
           id: v.id, number: 'سند ' + CUS.V_TYPES[v.type] + ' ' + (v.number || ''), title: v.partyName + ' · ' + kwd_(v.amount), createdBy: v.approvedBy || v.createdBy, version: 0, moduleLabel: 'اعتماد سند',
           facts: [{ k: v.type === 'payment' ? 'المستلم' : 'الدافع', v: v.partyName }, { k: 'المبلغ', v: kwd_(v.amount) }, { k: 'البيان', v: v.reason }]
             .concat(v.custodyId ? [{ k: 'العهدة', v: v.custodyId }] : []),
-          values: { 'cus.voucher:type': v.type, 'cus.voucher:amount': v.amount, 'cus.voucher:opening': opening ? 'yes' : 'no' }
+          values: { 'cus.voucher:type': v.type, 'cus.voucher:amount': v.amount, 'cus.voucher:opening': opening ? 'yes' : 'no' },
+          files: Vouchers.attachments_(v.id).map(function (a) { return { id: a.id, fileName: a.fileName, mimeType: a.mimeType, fileSize: a.fileSize }; })
         };
+      },
+      /** ملف من مرفقات السند لصفحة السلسلة (بعد تحقق المحرك من حق الاطلاع) */
+      file_: function (id, fileId) {
+        var a = Db.get('custody', 'Attachments', fileId);
+        if (!a || a.voucherId !== id) throw appError('المرفق غير موجود.', 'NOT_FOUND');
+        return Files.content_(a.driveFileId, a.fileName, a.mimeType);
       },
       conditionFields_: function () {
         return [
@@ -1255,6 +1264,7 @@ var Custody = {
       'cus.voucher.approve': { perm: acc, fn: Vouchers.approve },
       'cus.voucher.reject': { perm: acc, fn: Vouchers.reject },
       'cus.voucher.cancel': { perm: any, fn: Vouchers.cancel },
+      'cus.voucher.attachment.upload': { perm: any, fn: Vouchers.attachmentUpload },
       'cus.sign.create': { perm: acc, fn: Sign.create },
       'cus.sign.view': { public: true, fn: Sign.view },
       'cus.sign.submit': { public: true, fn: Sign.submit },
@@ -1438,6 +1448,7 @@ var Vouchers = {
       isOpening: isOpening, requestedBy: requestedBy || '', requestedByName: Custody.userName_(m, requestedBy), requestedAt: requestedAt || '',
       rejectReason: v.rejectReason, rejectedByName: Custody.userName_(m, v.rejectedBy), rejectedAt: v.rejectedAt,
       signLink: v.status === 'signing' || v.status === 'active' ? Sign.info_('voucher', v.id, m) : null,
+      attachments: Vouchers.attachments_(v.id).map(Custody.attachmentView_),
       chain: v.status === 'signing' || v.wfInstanceId ? Custody.chainState_('cus.voucher', v.id, v.wfInstanceId, v.status === 'signing' && !v.signedAt) : null
     };
   },
@@ -1589,7 +1600,56 @@ var Vouchers = {
       var rank = function (x) { return x.status === 'requested' ? 0 : x.status === 'signing' ? 1 : 2; };
       return rank(a) - rank(b) || b.date.localeCompare(a.date) ||
         (b.number || '').localeCompare(a.number || '') || (b.createdAt || '').localeCompare(a.createdAt || '');
-    }).map(function (v) { var x = Vouchers.view_(v, m); x.canApprove = v.status === 'requested' && !Vouchers.approveBlock_(ctx, v); return x; });
+    }).map(function (v) { var x = Vouchers.view_(v, m); x.canApprove = v.status === 'requested' && !Vouchers.approveBlock_(ctx, v); x.canAttach = Vouchers.canAttach_(ctx, v); return x; });
+  },
+
+  // ───────── مرفقات السند (الفاتورة، عرض السعر، إيصال التحويل…) ─────────
+  attachments_: function (voucherId) {
+    return Custody.rows_('Attachments').filter(function (a) { return a.voucherId === voucherId; })
+      .sort(function (a, b) { return (a.uploadedAt || '').localeCompare(b.uploadedAt || ''); });
+  },
+
+  /** السند إن كان المستخدم يراه، وإلا «غير موجود» */
+  visible_: function (ctx, id) {
+    var v = Db.get('custody', 'Vouchers', id);
+    if (!v || !Vouchers.canSee_(ctx, v, Vouchers.mine_(ctx))) throw appError('السند غير موجود.', 'NOT_FOUND');
+    return v;
+  },
+
+  /** يرفق: مقدّم الطلب أو مُصدر السند أو المحاسب، ما لم يُلغَ السند أو يُرفض */
+  canAttach_: function (ctx, v) {
+    if (v.status === 'cancelled' || v.status === 'rejected') return false;
+    return v.requestedBy === ctx.user.id || v.createdBy === ctx.user.id || Custody.isStaff_(ctx);
+  },
+
+  /** cus.voucher.attachment.upload: { voucherId, fileName, mimeType, data } — صورة أو PDF حتى 10 ميجابايت */
+  attachmentUpload: function (ctx, p) {
+    Files.require_();
+    p = p || {};
+    var v = Vouchers.visible_(ctx, String(p.voucherId || ''));
+    if (!Vouchers.canAttach_(ctx, v)) throw appError(v.status === 'cancelled' || v.status === 'rejected' ? 'السند ملغي أو مرفوض، لا تُضاف له مرفقات.' : 'ليست لديك صلاحية لهذا الإجراء.', 'FORBIDDEN');
+    if (Vouchers.attachments_(v.id).length >= 10) throw appError('الحد الأقصى 10 مرفقات للسند.');
+    var up = Files.decode_(p);
+    var c = v.custodyId ? Db.get('custody', 'Custodies', v.custodyId) : null;
+    var folder = c ? Custody.folderOf_(c) : Files.folder_('', ['السندات', String(v.date || localDate_()).slice(0, 4)]); // i18n:line
+    var base = Files.safeName_(p.fileName || ('مرفق.' + up.ext)), name = v.number ? v.number + '_' + base : base; // i18n:line
+    var f = Files.save_(folder, up, name);
+    var a = Db.insert('custody', 'Attachments', {
+      custodyId: v.custodyId || '', expenseId: '', voucherId: v.id, fileName: name, driveFileId: f.id, url: f.url, mimeType: up.mime,
+      uploadedBy: ctx.user.id, uploadedAt: nowIso(), fileSize: f.size
+    });
+    Audit.log(ctx.user, 'custody', 'voucher.attachment', 'Voucher', v.id, { file: name, kb: Math.round(f.size / 1024) });
+    return Custody.attachmentView_(a);
+  },
+
+  /** حذف مرفق سند: رافعه أو المحاسب، قبل أن يسري السند (بعده المحاسب فقط) */
+  attachmentDelete_: function (ctx, a) {
+    var v = Vouchers.visible_(ctx, a.voucherId), staff = Custody.isStaff_(ctx);
+    if (!(staff || (a.uploadedBy === ctx.user.id && v.status !== 'active'))) throw appError('ليست لديك صلاحية لهذا الإجراء.', 'FORBIDDEN');
+    Files.trash_(a.driveFileId);
+    Db.remove('custody', 'Attachments', a.id);
+    Audit.log(ctx.user, 'custody', 'voucher.attachmentDelete', 'Voucher', v.id, { file: a.fileName });
+    return true;
   },
 
   /** السند للطباعة مع خانات التوقيع */

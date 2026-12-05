@@ -1088,13 +1088,28 @@ var Workflow = {
     if (!inst) throw appError('السلسلة غير موجودة.', 'NOT_FOUND');
     var host = Workflow.host_(inst.module), ent = host.entity_(inst.entityId);
     if (!ent) throw appError('الطلب غير موجود.', 'NOT_FOUND');
+    Workflow.assertSees_(ctx, inst, host, ent);
+    var u = ctx.user.id;
+    return {
+      entity: { number: ent.number, title: ent.title, moduleLabel: ent.moduleLabel, facts: ent.facts || [], files: ent.files || [], link: host.page_ ? host.page_(inst.entityId, ctx) : '', canResubmit: inst.status === 'returned' && ent.createdBy === u && !!host.resubmit_ },
+      chain: Workflow.view_(ctx, inst)
+    };
+  },
+
+/** يرى صفحة السلسلة وملفاتها: المنشئ والمشارك فيها ومدير سلاسل النوع ومن يرى الطلب في وحدته */
+  assertSees_: function (ctx, inst, host, ent) {
     var u = ctx.user.id, ok = ctx.user.isSuperAdmin || ent.createdBy === u || Workflow.isParticipant_(inst.module, inst.entityId, u)
       || Workflow.isModuleMgr_(ctx, inst.module) || (host.canSee_ && host.canSee_(ctx, inst.entityId));
     if (!ok) throw appError('السلسلة غير موجودة.', 'NOT_FOUND');
-    return {
-      entity: { number: ent.number, title: ent.title, moduleLabel: ent.moduleLabel, facts: ent.facts || [], link: host.page_ ? host.page_(inst.entityId, ctx) : '', canResubmit: inst.status === 'returned' && ent.createdBy === u && !!host.resubmit_ },
-      chain: Workflow.view_(ctx, inst)
-    };
+  },
+
+  /** wf.file: { instanceId, id } — ملف من مرفقات الطلب لمن يرى سلسلته، ولو لم يكن له دور في وحدته */
+  file: function (ctx, p) {
+    p = p || {};
+    var inst = Db.getOrThrow('workflow', 'WfInstances', String(p.instanceId || ''), 'السلسلة'), host = Workflow.host_(inst.module), ent = host.entity_(inst.entityId);
+    if (!ent || !host.file_) throw appError('المرفق غير موجود.', 'NOT_FOUND');
+    Workflow.assertSees_(ctx, inst, host, ent);
+    return host.file_(inst.entityId, String(p.id || ''));
   },
 
   /** wf.resubmit: صاحب الطلب يعيد إرسال طلب وحدة معاد للتعديل (المستندات تستخدم cor.submit) */
@@ -1198,6 +1213,7 @@ var Workflow = {
       'wf.cancel': { fn: Workflow.cancel },
       'wf.reassign': { fn: Workflow.reassign },
       'wf.get': { fn: Workflow.get },
+      'wf.file': { fn: Workflow.file },
       'wf.resubmit': { fn: Workflow.resubmit },
       'wf.bindings': { perm: 'super', fn: Workflow.bindings },
       'wf.binding.save': { perm: 'super', fn: Workflow.bindingSave },

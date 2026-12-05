@@ -8,7 +8,7 @@ import { Button } from '../ui/Button';
 import { Checkbox, PasswordInput, TextInput } from '../ui/Field';
 import { ErrorBox, Loader } from '../ui/Display';
 import { LangToggle } from '../ui/LangToggle';
-import { deviceErrorText, hasPasskeyHere, loginWithPasskey, markPasskeyHere, useDeviceSupport } from '../lib/webauthn';
+import { deviceErrorText, hasPasskeyHere, loginWithPasskey, markPasskeyHere, syncPasskeyHere, useDeviceSupport } from '../lib/webauthn';
 
 const BASE = import.meta.env.BASE_URL;
 
@@ -94,7 +94,7 @@ function LoginForm() {
       if (!ch) throw new Error(tr("تعذّر الاتصال بالخادم. حاول مرة أخرى."));
       const assertion = await loginWithPasskey(ch.challenge);
       const r = await api<SessionResult>('auth.passkey.login', { assertion, remember });
-      markPasskeyHere();
+      markPasskeyHere(true, assertion.credentialId);
       signIn(r);
     } catch (err) {
       const name = err instanceof DOMException ? err.name : '';
@@ -112,6 +112,8 @@ function LoginForm() {
     setBusy(true); setError('');
     try {
       signIn(await api<SessionResult>('auth.login', { username, password, remember }));
+      // معرّف مفتاح البصمة لهذا المتصفح (للمفاتيح المسجّلة قبل حفظه)
+      if (support === 'yes') void api<{ passkey: { credId?: string; label: string } | null }>('auth.passkey.mine').then((x) => syncPasskeyHere(x.passkey), () => undefined);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : tr("تعذّر تسجيل الدخول."));
     } finally { setBusy(false); }

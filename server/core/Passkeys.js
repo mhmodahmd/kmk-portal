@@ -21,7 +21,8 @@ var Passkeys = {
   },
 
   info_: function (k) {
-    return k ? { id: k.id, label: k.label, createdAt: k.createdAt, lastUsedAt: k.lastUsedAt, synced: !!k.backup } : null;
+    // credId: يحفظه المتصفح ليطلب هذا المفتاح بعينه عند الدخول (iOS يوجّه الطلب إلى مدير كلمات المرور الذي يحمله)
+    return k ? { id: k.id, credId: k.credId, label: k.label, createdAt: k.createdAt, lastUsedAt: k.lastUsedAt, synced: !!k.backup } : null;
   },
 
   keyOf_: function (k) {

@@ -159,7 +159,7 @@ export interface AttToday {
   device: { required: boolean; registered: boolean; label: string; since: string };
   pendingCorrections: number;
 }
-export interface DeviceInfo { id: string; label: string; createdAt: string; lastUsedAt: string; synced: boolean }
+export interface DeviceInfo { id: string; credId?: string; label: string; createdAt: string; lastUsedAt: string; synced: boolean }
 export interface DeviceRow { employeeId: string; name: string; jobTitle: string; departmentName: string; hasAccount: boolean; device: DeviceInfo | null }
 export interface DeviceList { rows: DeviceRow[]; registered: number; required: boolean }
 export type DayStatus = 'in' | 'present' | 'missing' | 'holiday' | 'leave' | 'weekend' | 'absent' | 'none' | 'future';

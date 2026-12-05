@@ -143,7 +143,9 @@ test('passkeys for users without an employee record, and who may remove them', (
   const c = company();
   eq(c.ok('auth.passkey.mine', {}, c.A), { passkey: null, canRemove: true });
   const dev = virtualAuthenticator();
-  c.ok('auth.passkey.register', dev.create(c.ok('auth.passkey.challenge', {}, c.A).challenge), c.A);
+  const reg = dev.create(c.ok('auth.passkey.challenge', {}, c.A).challenge);
+  c.ok('auth.passkey.register', reg, c.A);
+  eq(c.ok('auth.passkey.mine', {}, c.A).passkey.credId, reg.credentialId, 'the owner gets the key id so the browser can ask for that key at sign-in');
   eq(c.fail('auth.passkey.register', virtualAuthenticator().create(c.ok('auth.passkey.challenge', {}, c.A).challenge), c.A).code, 'DEVICE_EXISTS');
   truthy(loginWith(c, dev).ok, 'admin signs in with passkey');
   eq(c.ok('auth.passkey.remove', {}, c.A).passkey, null);

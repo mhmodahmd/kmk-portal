@@ -68,7 +68,7 @@ export default function PunchPage() {
       const ch = await challenge.take();
       const payload = await registerDevice(ch);
       await api('att.device.register', payload);
-      markPasskeyHere();
+      markPasskeyHere(true, payload.credentialId);
       await qc.invalidateQueries({ queryKey: ['att.today'] });
       void qc.invalidateQueries({ queryKey: ['auth.passkey.mine'] });
       toast(tr("فُعّلت بصمة الجهاز"));

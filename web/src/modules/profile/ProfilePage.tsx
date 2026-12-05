@@ -7,7 +7,7 @@ import { Avatar, Card, PageHeader } from '../../ui/Display';
 import { Button } from '../../ui/Button';
 import { cx } from '../../ui/cx';
 import { IS_EN, setLang } from '../../lib/i18n';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 const SignatureCard = lazy(() => import('../custody/SignatureCard'));
 const DelegationCard = lazy(() => import('../correspondence/Delegation'));
 const DocSignatureCard = lazy(() => import('../correspondence/Sign').then((m) => ({ default: m.DocSignatureCard })));
@@ -15,7 +15,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import type { DeviceInfo } from '../../lib/types';
 import { useAction, useApi } from '../../lib/useApi';
-import { deviceErrorText, markPasskeyHere, registerDevice, useDeviceChallenge, useDeviceSupport } from '../../lib/webauthn';
+import { deviceErrorText, markPasskeyHere, registerDevice, syncPasskeyHere, useDeviceChallenge, useDeviceSupport } from '../../lib/webauthn';
 import { dmy, kwDate, relativeTime } from '../../lib/format';
 import { Icon } from '../../ui/Icon';
 import { useToast } from '../../ui/Overlay';
@@ -96,8 +96,9 @@ function PasskeyCard() {
   const enable = async () => {
     setError(''); setBusy(true);
     try {
-      await api('auth.passkey.register', await registerDevice(await challenge.take()));
-      markPasskeyHere();
+      const reg = await registerDevice(await challenge.take());
+      await api('auth.passkey.register', reg);
+      markPasskeyHere(true, reg.credentialId);
       await qc.invalidateQueries({ queryKey: ['auth.passkey.mine'] });
       void qc.invalidateQueries({ queryKey: ['att.today'] });
       toast(tr("فُعّل الدخول بالبصمة"));
@@ -106,6 +107,7 @@ function PasskeyCard() {
   };
 
   const k = q.data?.passkey;
+  useEffect(() => { if (support === 'yes') syncPasskeyHere(k); }, [k, support]);
   return (
     <Card className="flex flex-col gap-3">
       <div className="flex items-center gap-3">

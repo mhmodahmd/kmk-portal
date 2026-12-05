@@ -100,10 +100,16 @@ export async function signWithDevice(ch: DeviceChallenge) {
   return { credentialId: cred.id, clientDataJSON: toB64u(r.clientDataJSON), authenticatorData: toB64u(r.authenticatorData), signature: toB64u(r.signature) };
 }
 
-/** الدخول بالبصمة: المتصفح يعرض مفاتيح هذا الموقع المحفوظة على الجهاز */
-export async function loginWithPasskey(challenge: string) {
+/**
+ * الدخول بالبصمة. إن عرف المتصفح معرّف مفتاحه طلبه بعينه: بدونه يبحث iOS في iCloud Keychain وحده
+ * ويقول «لا مفاتيح محفوظة» إن كان المفتاح في مدير آخر (Chrome مثلاً). بلا معرّف: مفاتيح الموقع المحفوظة على الجهاز.
+ */
+export async function loginWithPasskey(challenge: string, credentialId = passkeyIdHere()) {
   const cred = await navigator.credentials.get({
-    publicKey: { challenge: fromB64u(challenge), rpId: location.hostname, userVerification: 'required', timeout: 60_000 }
+    publicKey: {
+      challenge: fromB64u(challenge), rpId: location.hostname, userVerification: 'required', timeout: 60_000,
+      ...(credentialId ? { allowCredentials: [{ type: 'public-key' as const, id: fromB64u(credentialId) }] } : {})
+    }
   }) as PublicKeyCredential | null;
   if (!cred) throw new DOMException('cancelled', 'NotAllowedError');
   const r = cred.response as AuthenticatorAssertionResponse;
@@ -113,10 +119,23 @@ export async function loginWithPasskey(challenge: string) {
   };
 }
 
-/** تذكّر أن لهذا الجهاز مفتاح دخول (لإبراز زر الدخول بالبصمة) */
+/** تذكّر أن لهذا الجهاز مفتاح دخول (لإبراز زر الدخول بالبصمة)، ومعرّفه إن عُرف ('1' في النسخ السابقة) */
 const HERE = 'kmk.passkey';
-export function markPasskeyHere(on = true) { try { on ? localStorage.setItem(HERE, '1') : localStorage.removeItem(HERE); } catch { /* لا تخزين */ } }
-export function hasPasskeyHere() { try { return localStorage.getItem(HERE) === '1'; } catch { return false; } }
+export function markPasskeyHere(on = true, credentialId = '') {
+  try {
+    if (!on) { localStorage.removeItem(HERE); return; }
+    const cur = localStorage.getItem(HERE);
+    localStorage.setItem(HERE, credentialId || (cur && cur !== '1' ? cur : '1'));
+  } catch { /* لا تخزين */ }
+}
+export function hasPasskeyHere() { try { return !!localStorage.getItem(HERE); } catch { return false; } }
+/** بعد الدخول بكلمة المرور: إن كان مفتاح المستخدم سُجّل من هذا الجهاز والمتصفح نفسيهما يُحفظ معرّفه هنا */
+export function syncPasskeyHere(k: { credId?: string; label: string } | null | undefined) {
+  if (k && k.credId && k.label === deviceLabel()) markPasskeyHere(true, k.credId);
+}
+
+/** معرّف مفتاح هذا الجهاز إن كان محفوظاً */
+export function passkeyIdHere() { try { const v = localStorage.getItem(HERE); return v && v !== '1' ? v : ''; } catch { return ''; } }
 
 /** رسالة مفهومة لأخطاء المتصفح */
 export function deviceErrorText(e: unknown, registering = false) {

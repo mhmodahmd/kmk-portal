@@ -61,6 +61,14 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useBrowserAlerts(q.data?.items);
+  // إشعار جديد يعني غالباً عنصراً جديداً في الصندوق: يُحدَّث الصندوق وعدّاده فوراً ولو كانت صفحته مفتوحة
+  const newest = q.data?.items?.[0]?.createdAt || '';
+  const lastNewest = useRef('');
+  useEffect(() => {
+    if (!newest) return;
+    if (lastNewest.current && newest > lastNewest.current) ['inbox.list', 'home.summary'].forEach((k) => void qc.invalidateQueries({ queryKey: [k] }));
+    lastNewest.current = newest;
+  }, [newest, qc]);
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
@@ -74,6 +82,8 @@ export function NotificationBell() {
   const markAll = async () => { await api('notify.read', { all: true }); await qc.invalidateQueries({ queryKey: ['notify.list'] }); };
   const openItem = async (n: NotificationItem) => {
     setOpen(false);
+    // بيانات حديثة لما يفتحه الإشعار: إن كانت صفحته مفتوحة أصلاً (الصندوق مثلاً) فلا تُعاد تهيئتها وتبقى قائمتها القديمة
+    void qc.invalidateQueries({ refetchType: 'active' });
     if (n.link) nav(n.link);
     if (!n.read) { await api('notify.read', { id: n.id }).catch(() => undefined); void qc.invalidateQueries({ queryKey: ['notify.list'] }); }
   };

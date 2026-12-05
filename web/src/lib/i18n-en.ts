@@ -3316,7 +3316,18 @@ const EN: Record<string, string> = {
   "الخصم من المخصص لفاتورة يتحملها صاحب الخط.": "An allowance deduction applies only to a bill the line holder bears.",
   "الخصم من الراتب أو المخصص للتحصيل، لا للسداد إلى زين.": "Salary or allowance deductions are for collection, not for paying Zain.",
   "منها خصم من المخصص الشهري: {0}": "Of which deducted from the monthly allowance: {0}",
-  "اسم مستلم الخط": "Line recipient name"
+  "اسم مستلم الخط": "Line recipient name",
+  "التراجع عن استيراد ملف الخطوط": "Undo the lines register import",
+  "حُذفت الخطوط: {0}": "Lines deleted: {0}",
+  "حذف الخطوط: {0}": "Delete lines: {0}",
+  "لا خطوط من ملف الخطوط يمكن حذفها.": "There are no lines from the register that can be deleted.",
+  "تُحذف نهائياً الخطوط التي أضافها ملف الخطوط ولم تتغير بعده، مع سجل أصحابها. لا يمكن استرجاعها إلا باستيراد الملف من جديد.": "Lines added by the register and unchanged since are deleted permanently, with their holder history. Only importing the file again brings them back.",
+  "ستُحذف: {0}": "To be deleted: {0}",
+  "ويُحذف من المستلمين: {0}": "Recipients also deleted: {0}",
+  "ويُحذف من الجهات: {0}": "Entities also deleted: {0}",
+  "ستبقى: {0}": "Staying: {0}",
+  "يبقى الخط إن كان له فواتير، أو تغيّر بعد الاستيراد، أو لم يُضفه ملف الخطوط.": "A line stays if it has bills, changed after the import, or was not added by the register.",
+  "تغيّرت الخطوط منذ المعاينة. افتح التراجع من جديد.": "The lines changed since the preview. Open the undo again."
 };
 
 /**
@@ -3562,7 +3573,8 @@ export const EN_PATTERNS: Record<string, string> = {
   "معه خط هاتف ({0}). انقله أولاً.": "They still hold a phone line ({0}). Transfer it first.",
   "عليه فواتير خطوط لم تُسدد بقيمة {0}.": "They have unsettled line bills worth {0}.",
   "خطوط جديدة: {0}، سُلّمت: {1}، بقيت كما هي: {2}، فواتير نُسبت: {3}، مستلمون جدد: {4}": "New lines: {0}, handed over: {1}, unchanged: {2}, bills assigned: {3}, new recipients: {4}",
-  "المستلم «{0}» مسجل من قبل.": "The recipient “{0}” is already registered."
+  "المستلم «{0}» مسجل من قبل.": "The recipient “{0}” is already registered.",
+  "خطوط محذوفة: {0}، بقيت: {1}، مستلمون: {2}، جهات: {3}": "Lines deleted: {0}, staying: {1}, recipients: {2}, entities: {3}"
 };
 
 export default EN;

@@ -55,7 +55,7 @@ const ACTIONS: Record<string, string> = {
   'assign': tr("إسناد مشتركين"), 'forget': tr("حذف بيانات مشترك بطلبه"), 'export': tr("تنزيل قائمة مشتركين"), 'retention.forget': tr("مسح تواصل بعد مدة الاحتفاظ"),
   // خطوط الهاتف
   'line.create': tr("إضافة خط هاتف"), 'line.update': tr("تعديل خط هاتف"), 'line.transfer': tr("نقل خط هاتف"), 'line.delete': tr("حذف خط هاتف"),
-  'bill.create': tr("إضافة فاتورة خط"), 'bill.update': tr("تعديل فاتورة خط"), 'bill.delete': tr("حذف فاتورة خط"), 'bills.import': tr("استيراد فاتورة زين"), 'register.import': tr("استيراد ملف الخطوط"),'bills.clear': tr("حذف فواتير شهر"),
+  'bill.create': tr("إضافة فاتورة خط"), 'bill.update': tr("تعديل فاتورة خط"), 'bill.delete': tr("حذف فاتورة خط"), 'bills.import': tr("استيراد فاتورة زين"), 'register.import': tr("استيراد ملف الخطوط"), 'register.undo': tr("التراجع عن استيراد ملف الخطوط"), 'bills.clear': tr("حذف فواتير شهر"),
   'bills.paid': tr("سداد فواتير إلى زين"), 'bills.recovered': tr("تحصيل فواتير خطوط"), 'bills.unmark': tr("إلغاء تعليم فواتير"),
   'person.save': tr("حفظ مستلم من خارج الموظفين"), 'person.delete': tr("حذف مستلم من خارج الموظفين"),
   'party.save': tr("حفظ جهة دافعة"), 'party.delete': tr("حذف جهة دافعة"), 'lines.settings': tr("تعديل بيانات عقد زين"),

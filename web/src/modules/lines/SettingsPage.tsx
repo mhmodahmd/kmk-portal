@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { tr } from '../../lib/i18n';
 import { useAction } from '../../lib/useApi';
-import { Badge, Card, CardHeader, EmptyState, ListRow } from '../../ui/Display';
+import { Badge, Card, CardHeader, DangerZone, EmptyState, ListRow } from '../../ui/Display';
 import { Button } from '../../ui/Button';
 import { Checkbox, Form, TextInput, Textarea } from '../../ui/Field';
 import { Dialog } from '../../ui/Overlay';
 import { kwd } from '../custody/shared';
 import { LIN_KEYS, WithLookups } from './shared';
+import { UndoRegisterDialog } from './UndoRegisterDialog';
 import type { LinLookups, Party, Person } from './types';
 
 /** المستلمون من خارج الموظفين، والجهات الدافعة، وبيانات العقد مع زين */
@@ -17,6 +18,7 @@ export default function LinSettingsPage() {
 function Settings({ L }: { L: LinLookups }) {
   const [editing, setEditing] = useState<{ party: Party | null } | null>(null);
   const [person, setPerson] = useState<{ person: Person | null } | null>(null);
+  const [undoing, setUndoing] = useState(false);
   const [contractNo, setContractNo] = useState(L.settings?.contractNo || '');
   const [accountNo, setAccountNo] = useState(L.settings?.accountNo || '');
   const save = useAction('lin.settings.save', { invalidate: LIN_KEYS, success: tr("تم الحفظ") });
@@ -58,6 +60,8 @@ function Settings({ L }: { L: LinLookups }) {
           <div><Button type="submit" variant="primary" loading={save.isPending}>{tr("حفظ")}</Button></div>
         </Form>
       </Card>
+      <DangerZone label={tr("التراجع عن استيراد ملف الخطوط")} onClick={() => setUndoing(true)} />
+      {undoing && <UndoRegisterDialog onClose={() => setUndoing(false)} />}
       {editing && <PartyDialog party={editing.party} onClose={() => setEditing(null)} />}
       {person && <PersonDialog person={person.person} onClose={() => setPerson(null)} />}
     </div>

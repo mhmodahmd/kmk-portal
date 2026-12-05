@@ -53,7 +53,11 @@ var LIN = {
   HIGH_RATIO: 1.25,
   MAX_ROWS: 5000,
   MAX_COLS: 60,
-  MAX_AMOUNT: 100000
+  MAX_AMOUNT: 100000,
+  // ملاحظة سطر التسليم الذي كتبه ملف الخطوط، وبها يعرفه التراجع
+  REGISTER_NOTE: 'من ملف الخطوط',
+  // أطول ما يستغرقه استيراد واحد (حد تشغيل Apps Script)
+  IMPORT_SPAN_MS: 6 * 60 * 1000
 };
 
 var Lines = {
@@ -1097,7 +1101,7 @@ var Lines = {
         // متحمل حدّده المسؤول من قبل لخط بلا مستلم يبقى
         if (line.payer !== 'company') pay = { payer: line.payer, partyId: line.partyId, payMethod: line.payMethod };
         var move = moveRows.filter(function (m) { return m.lineId === line.id; })[0];
-        changedMoves[move.id] = Object.assign({ fromDate: date, note: 'من ملف الخطوط', byId: ctx.user.id }, x.holder, pay);
+        changedMoves[move.id] = Object.assign({ fromDate: date, note: LIN.REGISTER_NOTE, byId: ctx.user.id }, x.holder, pay);
         changedLines[line.id] = Object.assign({
           holderSince: date, monthlyFee: line.monthlyFee || it.fee, simNo: line.simNo || it.simNo, notes: line.notes || it.notes, updatedAt: nowIso()
         }, x.holder, pay);
@@ -1108,7 +1112,7 @@ var Lines = {
       Db.insertMany('lines', 'Moves', fresh.map(function (l) {
         return {
           lineId: l.id, holderType: l.holderType, holderId: l.holderId, holderName: l.holderName, fromDate: date, toDate: '',
-          payer: l.payer, partyId: l.partyId, payMethod: l.payMethod, note: 'من ملف الخطوط', byId: ctx.user.id, createdAt: nowIso()
+          payer: l.payer, partyId: l.partyId, payMethod: l.payMethod, note: LIN.REGISTER_NOTE, byId: ctx.user.id, createdAt: nowIso()
         };
       }));
       out.added = fresh.length;
@@ -1123,6 +1127,75 @@ var Lines = {
         label: optionalText(p.fileName, 120) || r.sheet, file: optionalText(p.fileName, 120),
         note: 'خطوط جديدة: ' + out.added + '، سُلّمت: ' + out.assigned + '، بقيت كما هي: ' + out.kept.length + '، فواتير نُسبت: ' + out.bills +
           '، مستلمون جدد: ' + out.people.length
+      });
+      return out;
+    });
+  },
+
+  // ───────── التراجع عن استيراد ملف الخطوط ─────────
+  /**
+   * drop: خطوط أضافها ملف الخطوط وبقيت كما تركها (سطر واحد من الملف، بلا فواتير، ولم تُعدَّل). keep: ما عداها،
+   * ومنه خط كان مسجلاً قبل الملف وأخذ منه مستلمه. people وparties: من أنشأهم الملف ولا يبقى لهم أثر بعد الحذف.
+   */
+  undoPlan_: function () {
+    var moves = {}, billed = {}, gone = {}, drop = [], keep = [];
+    Lines.rows_('Moves').forEach(function (m) { (moves[m.lineId] = moves[m.lineId] || []).push(m); });
+    Lines.rows_('Bills').forEach(function (b) { billed[b.lineId] = true; });
+    Lines.rows_('Lines').forEach(function (l) {
+      var own = moves[l.id] || [];
+      // ما يضيفه الملف يتطابق وقت إنشائه وتعديله، وكل تعديل بعده يفرّق بينهما
+      var untouched = !billed[l.id] && own.length === 1 && own[0].note === LIN.REGISTER_NOTE &&
+        Date.parse(l.updatedAt) - Date.parse(l.createdAt) < 1000;
+      if (untouched) { gone[l.id] = true; drop.push(l); } else keep.push(l);
+    });
+    var left = keep.concat(
+      Lines.rows_('Moves').filter(function (m) { return !gone[m.lineId]; }),
+      Lines.rows_('Bills').filter(function (b) { return !gone[b.lineId]; })
+    );
+    var orphans = function (table, idOf) {
+      var since = {}, used = {};
+      drop.forEach(function (l) { var id = idOf(l); if (id) since[id] = Math.min(since[id] || Infinity, Date.parse(l.createdAt)); });
+      left.forEach(function (r) { used[idOf(r)] = true; });
+      // ما سُجّل قبل الاستيراد بيد المسؤول يبقى ولو لم يعد مستخدماً
+      return Lines.rows_(table).filter(function (x) { return since[x.id] && !used[x.id] && Date.parse(x.createdAt) >= since[x.id] - LIN.IMPORT_SPAN_MS; });
+    };
+    return {
+      drop: drop, keep: keep,
+      people: orphans('People', function (r) { return r.holderType === 'person' ? r.holderId : ''; }),
+      parties: orphans('Parties', function (r) { return r.partyId; })
+    };
+  },
+
+  undoView_: function (plan) {
+    var maps = Lines.maps_();
+    var byNumber = function (a, b) { return a.number.localeCompare(b.number); };
+    var name = function (x) { return x.name; };
+    return {
+      lines: plan.drop.map(function (l) { return { number: l.number, holderName: Lines.holderName_(l, maps) }; }).sort(byNumber),
+      kept: plan.keep.map(function (l) { return { number: l.number, holderName: Lines.holderName_(l, maps) }; }).sort(byNumber),
+      people: plan.people.map(name), parties: plan.parties.map(name)
+    };
+  },
+
+  registerUndoPreview: function () { return Lines.undoView_(Lines.undoPlan_()); },
+
+  /** expect: عدد الخطوط التي رآها المسؤول في المعاينة */
+  registerUndo: function (ctx, p) {
+    return withLock(function () {
+      var plan = Lines.undoPlan_();
+      if (!plan.drop.length) throw appError('لا خطوط من ملف الخطوط يمكن حذفها.');
+      if (Number(p && p.expect) !== plan.drop.length) throw appError('تغيّرت الخطوط منذ المعاينة. افتح التراجع من جديد.');
+      var out = Lines.undoView_(plan);
+      var idSet = function (list) { var s = {}; list.forEach(function (x) { s[x.id] = true; }); return s; };
+      var lines = idSet(plan.drop), people = idSet(plan.people), parties = idSet(plan.parties);
+      Db.removeWhere('lines', 'Moves', function (m) { return lines[m.lineId]; });
+      Db.removeWhere('lines', 'Lines', function (l) { return lines[l.id]; });
+      Db.removeWhere('lines', 'People', function (x) { return people[x.id]; });
+      Db.removeWhere('lines', 'Parties', function (x) { return parties[x.id]; });
+      Audit.log(ctx.user, 'lines', 'register.undo', 'Import', newId(), {
+        note: 'خطوط محذوفة: ' + out.lines.length + '، بقيت: ' + out.kept.length + '، مستلمون: ' + out.people.length + '، جهات: ' + out.parties.length,
+        // تُحفظ نصوصاً مختصرة: خلية السجل محدودة الطول
+        numbers: out.lines.map(function (l) { return l.number; }).join(' '), people: out.people.join('، '), parties: out.parties.join('، ')
       });
       return out;
     });
@@ -1239,6 +1312,8 @@ var Lines = {
       'lin.import.commit': { perm: mgr, fn: Lines.importCommit },
       'lin.register.preview': { perm: mgr, fn: Lines.registerPreview },
       'lin.register.commit': { perm: mgr, fn: Lines.registerCommit },
+      'lin.register.undo.preview': { perm: mgr, fn: Lines.registerUndoPreview },
+      'lin.register.undo': { perm: mgr, fn: Lines.registerUndo },
       'lin.person.save': { perm: mgr, fn: Lines.personSave },
       'lin.person.remove': { perm: mgr, fn: Lines.personRemove },
       'lin.party.save': { perm: mgr, fn: Lines.partySave },

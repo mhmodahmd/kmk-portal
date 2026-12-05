@@ -454,3 +454,52 @@ test('lines: «المخصصات» in the register means the holder, deducted fro
   eq(s.ok('lin.lines', {}, s.T.sara).slice(-1).map((l) => [l.payer, l.payMethod, l.payerName]), [['party', 'recover', 'المقر']]);
 });
 
+
+test('lines: undoing the register removes only what it added and nobody has touched since', () => {
+  const s = setup();
+  // قبل الملف: جهة سجلها المسؤول، وخط بلا مستلم أضافه بيده
+  s.ok('lin.party.save', { name: 'صندوق الأنشطة' }, s.T.sara);
+  s.add({ number: '99000002' });
+  s.clock.advance(10 * 60 * 1000);
+  s.ok('lin.register.commit', { sheets: REGISTER }, s.T.sara);
+  const line = (n) => s.ok('lin.lines', {}, s.T.sara).find((l) => l.number === n);
+  s.clock.advance(60 * 1000);
+  s.ok('lin.line.transfer', { id: line('99000006').id, holderType: 'employee', holderId: s.emp.huda.id, payer: 'company', date: '2026-11-01' }, s.T.sara);
+  s.bill(line('99000007').id, '2026-10', '3');
+
+  eq(s.fail('lin.register.undo.preview', {}, s.T.huda).code, 'FORBIDDEN');
+  eq(s.fail('lin.register.undo', { expect: 4 }, s.T.huda).code, 'FORBIDDEN');
+  const pv = s.ok('lin.register.undo.preview', {}, s.T.sara);
+  eq(pv.lines.map((l) => l.number), ['99000001', '99000003', '99000004', '99000005']);
+  // خط كان قبل الملف، وخط نُقل، وخط له فاتورة
+  eq(pv.kept.map((l) => l.number), ['99000002', '99000006', '99000007']);
+  // «فهد» ما زال على الخط السابق للملف، و«صندوق الأنشطة» سجله المسؤول قبله
+  eq([pv.people.sort(), pv.parties], [['د سالم', 'عبدالرحمن', 'فلان'].sort(), []]);
+  eq(s.ok('lin.lines', {}, s.T.sara).length, 7, 'preview removes nothing');
+
+  truthy(s.fail('lin.register.undo', { expect: 3 }, s.T.sara).message.includes('المعاينة'));
+  truthy(s.fail('lin.register.undo', {}, s.T.sara).message.includes('المعاينة'));
+  eq(s.ok('lin.lines', {}, s.T.sara).length, 7);
+
+  s.ok('lin.register.undo', { expect: 4 }, s.T.sara);
+  eq(s.ok('lin.lines', {}, s.T.sara).map((l) => l.number), ['99000002', '99000006', '99000007']);
+  const left = s.ok('lin.lookups', {}, s.T.sara);
+  eq([left.people.map((p) => p.name).sort(), left.parties.map((p) => p.name)], [['فهد'], ['صندوق الأنشطة']]);
+  truthy(s.fail('lin.register.undo', { expect: 0 }, s.T.sara).message.includes('لا خطوط'));
+  const log = s.ok('audit.list', { module: 'lines' }, s.A);
+  truthy(JSON.stringify(log).includes('register.undo'));
+
+  // وبعد التراجع يُستورد الملف من جديد
+  const again = s.ok('lin.register.commit', { sheets: REGISTER }, s.T.sara);
+  eq([again.added, again.assigned], [4, 0]);
+});
+
+test('lines: undoing a register on an empty module leaves no lines, recipients or parties behind', () => {
+  const s = setup();
+  s.ok('lin.register.commit', { sheets: REGISTER }, s.T.sara);
+  const pv = s.ok('lin.register.undo.preview', {}, s.T.sara);
+  eq([pv.lines.length, pv.kept.length, pv.parties], [7, 0, ['صندوق الأنشطة']]);
+  s.ok('lin.register.undo', { expect: 7 }, s.T.sara);
+  const left = s.ok('lin.lookups', {}, s.T.sara);
+  eq([s.ok('lin.lines', {}, s.T.sara), left.people, left.parties], [[], [], []]);
+});

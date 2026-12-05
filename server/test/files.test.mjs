@@ -63,3 +63,21 @@ test('files: the type comes from the content (magic bytes); only real images and
   const HEIC = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypheic'), Buffer.alloc(16)]).toString('base64');
   truthy(up('p.heic', '', HEIC).ok, 'a HEIC photo without a declared type');
 });
+
+test('files: a custody migrated with a folder of the old system (shared read-only) still takes attachments', () => {
+  const c = setup();
+  c.ok('cus.markSigned', { kind: 'voucher', id: c.cu.openVoucherId }, c.T.huda);
+  c.ok('cus.confirmReceipt', { id: c.cu.id }, c.T.ahmad);
+  // مجلد في حساب النظام السابق: يُفتح للقراءة، والكتابة فيه ممنوعة
+  const old = c.gas.globals.DriveApp.createFolder('NTH-2025-010 — من النظام السابق');
+  old._setReadOnly(true);
+  c.srv.Db.update('custody', 'Custodies', c.cu.id, { driveFolderId: old.getId() });
+  const saved = c.ok('cus.expense.save', { custodyId: c.cu.id, date: SUN, amount: '31.456', description: 'اشتراك كلود', category: 'أدوات ومعدات مكتبية' }, c.T.ahmad);
+  const r = c.call('cus.attachment.upload', { expenseId: saved.expenseId, fileName: 'كلود 11.pdf', mimeType: 'application/pdf', data: PDF }, c.T.ahmad);
+  truthy(r.ok, 'uploaded: ' + JSON.stringify(r.error || ''));
+  const now = c.srv.Db.get('custody', 'Custodies', c.cu.id).driveFolderId;
+  truthy(now && now !== old.getId(), 'moved to a folder inside the portal');
+  // المرة التالية تستخدم المجلد الجديد نفسه
+  c.ok('cus.attachment.upload', { expenseId: saved.expenseId, fileName: 'ثانية.pdf', mimeType: 'application/pdf', data: PDF }, c.T.ahmad);
+  eq(c.srv.Db.get('custody', 'Custodies', c.cu.id).driveFolderId, now);
+});

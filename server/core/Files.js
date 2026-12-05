@@ -73,11 +73,24 @@ var Files = {
   /** مجلد محفوظ معرّفه في سجل (driveFolderId)، وإلا يُنشأ بالمسار */
   folder_: function (id, path) {
     if (id) {
-      try { var f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) { /* محذوف أو بلا صلاحية */ }
+      // المجلد المحفوظ يُستخدم إن كان داخل مجلد البوابة فقط: مجلدات النظام السابق (المنقولة مع العهد) قد تُفتح
+      // للقراءة لأنها مشاركة مع حساب الخادم، لكن الكتابة فيها تفشل فيظهر «خطأ غير متوقع»
+      try { var f = DriveApp.getFolderById(id); if (!f.isTrashed() && Files.inRoot_(f)) return f; } catch (e) { /* محذوف أو بلا صلاحية */ }
     }
     var cur = Files.root_();
     path.forEach(function (n) { cur = Files.child_(cur, n); });
     return cur;
+  },
+
+  /** هل المجلد داخل مجلد البوابة الرئيسي (حتى 6 مستويات)؟ */
+  inRoot_: function (folder) {
+    var rootId = Files.root_().getId(), cur = folder;
+    for (var i = 0; i < 6 && cur; i++) {
+      if (cur.getId() === rootId) return true;
+      var up = cur.getParents();
+      cur = up.hasNext() ? up.next() : null;
+    }
+    return false;
   },
 
   safeName_: function (name) {

@@ -287,6 +287,9 @@ export function createGas({ storage, clock, log } = {}) {
     return {
       getId: () => id, getName: () => it.name, getUrl: () => 'https://drive.test/folder/' + id, isTrashed: () => !!it.trashed,
       setTrashed(v) { it.trashed = !!v; touch(); },
+      getParents() { const p = it.parent && D[it.parent] ? [it.parent] : []; let i = 0; return { hasNext: () => i < p.length, next: () => folderApi(p[i++]) }; },
+      /** للاختبارات فقط: مجلد مشارك للقراءة (من حساب آخر) */
+      _setReadOnly(v) { it.readOnly = !!v; touch(); },
       createFolder(name) { const nid = 'fo' + (++state.seq); D[nid] = { kind: 'folder', name, parent: id }; touch(); return folderApi(nid); },
       getFoldersByName(name) {
         const ids = Object.keys(D).filter((k) => D[k].kind === 'folder' && D[k].parent === id && D[k].name === name && !D[k].trashed);
@@ -294,6 +297,7 @@ export function createGas({ storage, clock, log } = {}) {
         return { hasNext: () => i < ids.length, next: () => folderApi(ids[i++]) };
       },
       createFile(blob) {
+        if (it.readOnly) throw new Error('Access denied: DriveApp.');
         const nid = 'fi' + (++state.seq);
         D[nid] = { kind: 'file', name: blob.getName(), mime: blob.getContentType(), bytes: Array.from(blob.getBytes()), parent: id, created: Dt.now() };
         touch();

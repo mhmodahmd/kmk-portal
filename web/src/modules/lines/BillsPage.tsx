@@ -151,7 +151,7 @@ export function BillsPage() {
 
       <Dialog open={confirm === 'clear'} onClose={() => setConfirm('')} title={tr("حذف فواتير {0}", monthLabel(d.month))}
         footer={<><Button variant="danger" className="flex-1" loading={clear.isPending} onClick={() => clear.mutate({ month: d.month })}>{tr("حذف")}</Button><Button variant="ghost" onClick={() => setConfirm('')}>{tr("تراجع")}</Button></>}>
-        <p className="m-0">{tr("تُحذف الفواتير التي لم تُسدد ولم تُحصّل ({0}) لتعيد استيراد الملف. المسددة والمحصّلة تبقى.", d.bills.filter((b) => !b.locked).length)}</p>
+        <p className="m-0">{tr("تُحذف الفواتير التي لم تُسدد ولم تُحصّل ({0}) لتعيد استيراد الملف، ومعها متأخرات الشهر المأخوذة من فاتورة زين. المسددة والمحصّلة تبقى.", d.bills.filter((b) => !b.locked).length)}</p>
       </Dialog>
       <Dialog open={confirm === 'undoPaid' || confirm === 'undoRecovered'} onClose={() => setConfirm('')} title={confirm === 'undoPaid' ? tr("إلغاء تعليم السداد") : tr("إلغاء تعليم التحصيل")}
         footer={<>
@@ -183,7 +183,8 @@ function ImportDialog({ L, month: initial, onClose, onDone }: { L: LinLookups; m
   const seq = useRef(0);
   const commit = useAction<Record<string, unknown>, ImportResult>('lin.import.commit', {
     invalidate: LIN_KEYS, silentError: true,
-    success: (r) => (r.kept.length ? tr("تم الاستيراد. جديدة: {0} · محدّثة: {1} · مسددة بقي مبلغها: {2}", r.added, r.updated, r.kept.length) : tr("تم الاستيراد. جديدة: {0} · محدّثة: {1}", r.added, r.updated)),
+    success: (r) => (r.kept.length ? tr("تم الاستيراد. جديدة: {0} · محدّثة: {1} · مسددة بقي مبلغها: {2}", r.added, r.updated, r.kept.length) : tr("تم الاستيراد. جديدة: {0} · محدّثة: {1}", r.added, r.updated))
+      + (r.settled ? ' · ' + tr("عُلّمت مسددة: {0}", r.settled) : ''),
     onSuccess: (r) => { onDone(r.month); onClose(); }
   });
 
@@ -247,7 +248,12 @@ function ImportDialog({ L, month: initial, onClose, onDone }: { L: LinLookups; m
                 <p className="m-0 flex flex-wrap gap-x-4 rounded-lg bg-chip px-3 py-2 text-[13px]">
                   <span className="whitespace-nowrap">{tr("مجموع الخطوط: {0}", kwd(pdf.linesTotal))}</span>
                   {pdf.periodTotal !== null && <span className="whitespace-nowrap">{tr("مبالغ الفترة عند زين: {0}", kwd(pdf.periodTotal))}</span>}
+                  <span className="whitespace-nowrap">{tr("متأخرات الخطوط: {0}", kwd(pdf.arrears))}</span>
+                  {pdf.credit > 0 && <span className="whitespace-nowrap">{tr("رصيد للشركة: {0}", kwd(pdf.credit))}</span>}
+                  <span className="whitespace-nowrap">{tr("استلمته زين: {0}", kwd(pdf.received))}</span>
                 </p>
+                {pdf.settle > 0 && <p className="m-0 rounded-lg bg-accent-soft px-3 py-2 text-[13px] text-accent-fg">{tr("عند الحفظ تُعلَّم «سُددت لزين» فواتير سابقة دلّت الفاتورة على سدادها: {0} · {1}", pdf.settle, kwd(pdf.settleAmount))}</p>}
+                {pdf.unsettle > 0 && <p className="m-0 rounded-lg bg-warn-bg px-3 py-2 text-[13px] text-warn">{tr("ويُلغى تعليم فواتير عُلّمت مسددة من قبل وما زالت في المتأخرات: {0}", pdf.unsettle)}</p>}
                 {gap !== 0 && <p className="m-0 rounded-lg bg-warn-bg px-3 py-2 text-[13px] text-warn">{tr("فرق {0} بين مجموع الخطوط ومبالغ الفترة في الفاتورة. راجع زين.", kwd(Math.abs(gap)))}</p>}
                 {pdf.month && pdf.month !== month && <p className="m-0 rounded-lg bg-warn-bg px-3 py-2 text-[13px] text-warn">{tr("الشهر المختار غير فترة الفاتورة ({0}).", monthLabel(pdf.month))}</p>}
                 {pdf.contractMismatch && <p className="m-0 rounded-lg bg-bad-bg px-3 py-2 text-[13px] text-bad">{tr("رقم العقد في الفاتورة ({0}) غير المسجل في الإعدادات.", pdf.contractNo)}</p>}
@@ -298,6 +304,9 @@ function ImportDialog({ L, month: initial, onClose, onDone }: { L: LinLookups; m
                             {m.cancelled && <Badge tone="bad">{tr("خط ملغى")}</Badge>}
                             {m.locked && m.existing !== m.amount && <Badge tone="bad">{tr("مسددة: يبقى {0}", kwd(m.existing || 0))}</Badge>}
                             {!m.locked && m.existing !== null && m.existing !== m.amount && <Badge tone="warn">{tr("كان {0}", kwd(m.existing))}</Badge>}
+                            {(m.arrears || 0) > 0 && <Badge tone="warn">{tr("متأخرات {0}", kwd(m.arrears || 0))}</Badge>}
+                            {(m.arrears || 0) < 0 && <Badge tone="ok">{tr("رصيد {0}", kwd(-(m.arrears || 0)))}</Badge>}
+                            {(m.received || 0) > 0 && <Badge tone="info">{tr("دُفع {0}", kwd(m.received || 0))}</Badge>}
                           </span>
                         </td>
                         <td className="text-[13px]">{m.holderName || tr("بلا مستلم")}</td>

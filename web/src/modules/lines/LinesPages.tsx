@@ -11,7 +11,7 @@ import { Select } from '../../ui/Field';
 import { Bars, Change, Kpi, PanelTitle } from '../../ui/Dashboard';
 import { Money, kwd } from '../custody/shared';
 import {
-  EditBillDialog, LIN_KEYS, LineDialog, LineStatusBadge, NewBillDialog, Phone, StateBadge, TransferDialog, WithLookups, holderText, payText, useLinRole
+  EditBillDialog, LIN_KEYS, LineDialog, LineStatusBadge, NewBillDialog, Owed, Phone, StateBadge, StatementDialog, TransferDialog, WithLookups, holderText, payText, useLinRole
 } from './shared';
 import { RegisterDialog } from './RegisterDialog';
 import type { BillView, Dashboard, LineData, LineStatus, LineView, MineData, Payer } from './types';
@@ -85,10 +85,11 @@ function OverviewPage() {
         <MonthPicker value={d.month} onChange={(m) => setParams({ m }, { replace: true })} />
         <span className="text-[13px] text-muted">{tr("الخطوط: {0} · مع موظفين: {1} · موقوفة: {2}", d.lines.total, d.lines.employees, d.lines.suspended)}</span>
       </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Kpi label={tr("فواتير {0}", monthLabel(d.month))} value={kwd(t.all)} icon="phone" foot={<Change now={t.all} prev={d.previous} invert format={(n) => kwd(n)} />} to={'/lines/bills?m=' + d.month} />
         <Kpi label={tr("لم يُسدد لزين (كل الأشهر)")} value={kwd(d.unpaid.amount)} icon="alert" tone={d.unpaid.count ? 'warn' : 'ok'} foot={tr("عدد الفواتير: {0}", d.unpaid.count)} />
         <Kpi label={tr("بانتظار التحصيل (كل الأشهر)")} value={kwd(d.toRecover.amount)} icon="wallet" tone={d.toRecover.count ? 'warn' : 'ok'} foot={tr("عدد الفواتير: {0}", d.toRecover.count)} />
+        <Kpi label={tr("متأخرات زين")} value={kwd(d.arrears.amount)} icon="alert" tone={d.arrears.count ? 'warn' : 'ok'} foot={tr("عدد الخطوط: {0}", d.arrears.count)} to="/lines/arrears" />
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
         <Card className="flex flex-col gap-3">
@@ -201,11 +202,11 @@ export function LinePage() {
   const { manager } = useLinRole();
   const nav = useNavigate();
   const q = useApi<LineData>('lin.line', { id });
-  const [dialog, setDialog] = useState<'' | 'edit' | 'transfer' | 'bill' | 'remove'>('');
+  const [dialog, setDialog] = useState<'' | 'edit' | 'transfer' | 'bill' | 'arrears' | 'remove'>('');
   const [bill, setBill] = useState<BillView | null>(null);
   const remove = useAction('lin.line.remove', { invalidate: LIN_KEYS.filter((k) => k !== 'lin.line'), success: tr("حُذف الخط"), onSuccess: () => nav('/lines/list') });
   if (!q.data) return loadingOr(q);
-  const { line, moves, bills } = q.data;
+  const { line, moves, bills, zain, statements } = q.data;
   const close = () => setDialog('');
   return (
     <div className="flex flex-col gap-3">
@@ -239,7 +240,9 @@ export function LinePage() {
           { k: tr("الاشتراك الشهري"), v: line.monthlyFee ? kwd(line.monthlyFee) : '' },
           { k: tr("رقم الشريحة"), v: line.simNo },
           { k: tr("بداية العقد"), v: dmy(line.startDate) },
-          { k: tr("نهاية الالتزام"), v: dmy(line.commitmentEnd) }
+          { k: tr("نهاية الالتزام"), v: dmy(line.commitmentEnd) },
+          { k: tr("متأخرات زين"), v: zain && zain.arrears ? <Owed fils={zain.arrears} /> : '' },
+          { k: tr("المستحق لزين"), v: zain && zain.due ? <Owed fils={zain.due} /> : '' }
         ]} />
         {line.notes && <p className="m-0 whitespace-pre-wrap rounded-lg bg-chip px-3 py-2 text-[13px]">{line.notes}</p>}
       </Card>
@@ -253,7 +256,12 @@ export function LinePage() {
         ))}
       </Card>
       <Card padded={false}>
-        <CardHeader title={tr("فواتير الخط")} action={manager ? <Button size="sm" icon="plus" onClick={() => setDialog('bill')}>{tr("فاتورة")}</Button> : undefined} />
+        <CardHeader title={tr("فواتير الخط")} action={manager ? (
+          <span className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => setDialog('arrears')}>{tr("المتأخرات")}</Button>
+            <Button size="sm" icon="plus" onClick={() => setDialog('bill')}>{tr("فاتورة")}</Button>
+          </span>
+        ) : undefined} />
         {bills.length === 0 ? <EmptyState title={tr("لا فواتير مسجلة لهذا الخط")} /> : (
           <DataTable minWidth={680} head={[tr("الشهر"), tr("المبلغ"), tr("صاحبها"), tr("من يدفع"), tr("الحالة"), '']}>
             {bills.map((b) => (
@@ -269,10 +277,20 @@ export function LinePage() {
           </DataTable>
         )}
       </Card>
+      {statements.length > 0 && (
+        <Card padded={false}>
+          <CardHeader title={tr("متأخرات الخط عند زين حسب الشهر")} />
+          {statements.map((x) => (
+            <ListRow key={x.month} title={monthLabel(x.month)} sub={x.received ? tr("دُفع خلاله: {0}", kwd(x.received)) : tr("لم يُدفع خلاله شيء")}
+              badge={x.manual ? <Badge>{tr("يدوي")}</Badge> : undefined} actions={<Owed fils={x.arrears} />} />
+          ))}
+        </Card>
+      )}
       {manager && bills.length === 0 && <DangerZone label={tr("حذف الخط")} onClick={() => setDialog('remove')} />}
-      {(dialog === 'edit' || dialog === 'transfer' || dialog === 'bill') && (
+      {(dialog === 'edit' || dialog === 'transfer' || dialog === 'bill' || dialog === 'arrears') && (
         <WithLookups>{(L) => (dialog === 'edit' ? <LineDialog L={L} line={line} onClose={close} />
           : dialog === 'transfer' ? <TransferDialog L={L} line={line} onClose={close} />
+          : dialog === 'arrears' ? <StatementDialog L={L} lineId={line.id} month={statements[0]?.month} onClose={close} />
           : <NewBillDialog L={L} line={line} onClose={close} />)}</WithLookups>
       )}
       {bill && <WithLookups>{(L) => <EditBillDialog L={L} bill={bill} onClose={() => setBill(null)} />}</WithLookups>}

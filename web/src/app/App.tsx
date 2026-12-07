@@ -100,6 +100,7 @@ const MyLinesPage = lazy(() => import('../modules/lines/LinesPages').then((m) =>
 const LinesListPage = lazy(() => import('../modules/lines/LinesPages').then((m) => ({ default: m.LinesListPage })));
 const LinePage = lazy(() => import('../modules/lines/LinesPages').then((m) => ({ default: m.LinePage })));
 const LinBillsPage = lazy(() => import('../modules/lines/BillsPage').then((m) => ({ default: m.BillsPage })));
+const LinArrearsPage = lazy(() => import('../modules/lines/ArrearsPage'));
 const LinSettingsPage = lazy(() => import('../modules/lines/SettingsPage'));
 
 const SOON: Record<string, { label: string; phase: number }> = {
@@ -266,6 +267,7 @@ export default function App() {
                 {linView && <Route path="list" element={<LinesListPage />} />}
                 {linView && <Route path="l/:id" element={<LinePage />} />}
                 {linView && <Route path="bills" element={<LinBillsPage />} />}
+                {linView && <Route path="arrears" element={<LinArrearsPage />} />}
                 {linMgr && <Route path="settings" element={<LinSettingsPage />} />}
               </Route>
             )}

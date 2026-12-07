@@ -7,6 +7,8 @@
  *   يدفع لزين مباشرة (direct) أو تدفع الشركة ثم تسترد منه (recover).
  * - الفاتورة تحفظ صاحب الخط ومتحملها وقت تسجيلها: صاحب الشهر من كان معه الخط آخر يوم فيه.
  * - فاتورة عُلّمت مسددة أو محصّلة لا يغيّرها استيراد ولا تعديل ولا حذف حتى يُلغى تعليمها.
+ * - متأخرات زين (0.19.0): مع فاتورة الشهر يُحفظ رصيد الخط عند زين (Statements). الدفعات تطفئ الأقدم أولاً، فما لا تشمله
+ *   المتأخرات من فواتير سابقة يُعلَّم مسدداً «حسب رصيد زين»، ويعاد حسابه بعد كل تغيير في الفواتير أو الأرصدة (settle_).
  * - ملف زين (PDF أو Excel) وملف الخطوط يُقرآن في المتصفح ويُرسلان جداول من النصوص، ولا يُحفظان. المبالغ بالفلس.
  */
 var LIN_SCHEMA = {
@@ -35,6 +37,12 @@ var LIN_SCHEMA = {
     ['id', 'text'], ['month', 'text'], ['fileName', 'text'], ['rows', 'num'], ['added', 'num'], ['updated', 'num'], ['kept', 'num'],
     ['total', 'num'], ['unmatched', 'json'], ['byId', 'text'], ['at', 'ts']
   ],
+  // رصيد زين للخط في شهر: arrears متأخراته قبل الشهر (السالب رصيد للشركة)، received ما دُفع خلاله.
+  // carried ما لا تفسره فواتير مسجلة، وpartBill فاتورة تغطي المتأخرات جزءاً منها وpartPaid ما سُدد منها: يحسبها settlePlan_
+  Statements: [
+    ['id', 'text'], ['lineId', 'text'], ['month', 'text'], ['arrears', 'num'], ['received', 'num'], ['carried', 'num'], ['partBill', 'text'], ['partPaid', 'num'],
+    ['source', 'text'], ['importId', 'text'], ['byId', 'text'], ['at', 'ts']
+  ],
   Config: [['id', 'text'], ['key', 'text'], ['value', 'json'], ['updatedBy', 'text'], ['updatedAt', 'ts']]
 };
 
@@ -45,7 +53,9 @@ var LIN = {
   PAYER: { company: 'الشركة', holder: 'صاحب الخط', party: 'جهة' },
   // allowance: خط شريك، تدفع الشركة وتخصم من مخصصه الشهري (لصاحب الخط وحده)
   PAY_METHOD: { direct: 'يدفع لزين مباشرة', recover: 'الشركة تدفع ثم تسترد', allowance: 'الشركة تدفع وتخصم من المخصص' },
-  MARK_METHOD: { transfer: 'تحويل بنكي', knet: 'كي نت', cash: 'نقداً', salary: 'خصم من الراتب', allowance: 'خصم من المخصص الشهري', other: 'وسيلة أخرى' },
+  MARK_METHOD: { transfer: 'تحويل بنكي', knet: 'كي نت', cash: 'نقداً', salary: 'خصم من الراتب', allowance: 'خصم من المخصص الشهري', other: 'وسيلة أخرى', statement: 'حسب رصيد زين' },
+  // طريقة يضعها النظام وحده حين يدل رصيد زين على السداد
+  MARK_AUTO: 'statement',
   STATE: { unpaid: 'لم تُسدد لزين', to_recover: 'بانتظار التحصيل', done: 'مكتملة' },
   // ترتيب البحث عن عمود المبلغ في عناوين الملف
   AMOUNT_HEADERS: ['الفاتورة الجديدة', 'amount due','total due', 'total amount', 'net amount', 'total charges', 'total', 'amount', 'المبلغ المستحق', 'الإجمالي', 'الاجمالي', 'المجموع', 'المبلغ', 'القيمة'], // i18n:line
@@ -65,7 +75,7 @@ var Lines = {
   rows_: function (t) {
     var rows = Db.view('lines', t);
     // الشهر نص «YYYY-MM»، وقد يحوّله Sheets إلى تاريخ فيعود «YYYY-MM-DD»: يُوحَّد هنا
-    if (t === 'Bills' || t === 'Imports') rows.forEach(function (r) { if (r.month && r.month.length > 7) r.month = r.month.slice(0, 7); });
+    if (t === 'Bills' || t === 'Imports' || t === 'Statements') rows.forEach(function (r) { if (r.month && r.month.length > 7) r.month = r.month.slice(0, 7); });
     return rows;
   },
   isMgr_: function (ctx) { return Permissions.has(ctx, 'lines', ['manager']); },
@@ -233,7 +243,9 @@ var Lines = {
   claimBills_: function (assigned, month) {
     return Db.updateWhere('lines', 'Bills', function (b) {
       var to = assigned[b.lineId], m = String(b.month).slice(0, 7);
-      if (!to || b.holderType !== 'none' || Lines.locked_(b) || m < month) return null;
+      // ما عُلّم مسدداً من رصيد زين وحده ما زال يُنسب إلى مستلمه
+      var settled = !!b.recoveredAt || (!!b.paidAt && b.paidMethod !== LIN.MARK_AUTO);
+      if (!to || b.holderType !== 'none' || settled || m < month) return null;
       // متحمل غُيّر على الفاتورة نفسها يبقى
       var change = b.payer === 'company' ? to : { holderType: to.holderType, holderId: to.holderId, holderName: to.holderName };
       return Object.assign({ month: m, updatedAt: nowIso() }, change);
@@ -258,7 +270,7 @@ var Lines = {
     var out = {
       isManager: Lines.isMgr_(ctx), canView: view, today: localDate_(), month: localMonth_(),
       kinds: Lines.list_(LIN.KIND), statuses: Lines.list_(LIN.STATUS), holderTypes: Lines.list_(LIN.HOLDER),
-      payers: Lines.list_(LIN.PAYER), payMethods: Lines.list_(LIN.PAY_METHOD), markMethods: Lines.list_(LIN.MARK_METHOD),
+      payers: Lines.list_(LIN.PAYER), payMethods: Lines.list_(LIN.PAY_METHOD), markMethods: Lines.list_(Lines.manualMethods_()),
       employees: [], people: [], departments: [], parties: [], settings: null
     };
     if (!view) return out;
@@ -327,8 +339,13 @@ var Lines = {
     var l = Lines.line_(p && p.id), maps = Lines.maps_();
     var users = indexBy_(Db.view('core', 'Users'));
     var moves = Lines.movesOf_(l.id);
+    var bal = Lines.balances_().lines[l.id];
     return {
       line: Object.assign(Lines.lineView_(l, maps), { unrecorded: Lines.unrecorded_(l, moves) }),
+      zain: bal ? { arrears: bal.arrears, current: bal.current, due: bal.due, stated: bal.stated } : null,
+      statements: Lines.rows_('Statements').filter(function (x) { return x.lineId === l.id; })
+        .map(function (x) { return { month: x.month, arrears: x.arrears, received: x.received, manual: x.source === 'manual' }; })
+        .sort(function (a, b) { return b.month.localeCompare(a.month); }),
       moves: moves.slice().reverse().map(function (m) {
         var snap = Lines.snapshotOfMove_(l, m);
         return {
@@ -356,6 +373,203 @@ var Lines = {
       if (Lines.recovers_(b) && !b.recoveredAt) { t.toRecover += b.amount; t.toRecoverCount++; }
     });
     return t;
+  },
+
+  // ───────── متأخرات زين ─────────
+  monthEnd_: function (month) { var d = daysInMonth_(month); return month + '-' + (d < 10 ? '0' : '') + d; },
+
+  /** طرق التعليم التي يختارها المستخدم */
+  manualMethods_: function () {
+    var out = {};
+    Object.keys(LIN.MARK_METHOD).forEach(function (k) { if (k !== LIN.MARK_AUTO) out[k] = LIN.MARK_METHOD[k]; });
+    return out;
+  },
+
+  /** { arrears, received } من الإدخال اليدوي. غير المطلوب يعود null إن تُرك الحقلان فارغين */
+  statementInput_: function (p, required) {
+    var text = function (v) { return String(v == null ? '' : v).trim(); };
+    if (!required && text(p.arrears) === '' && text(p.received) === '') return null;
+    return {
+      arrears: !required && text(p.arrears) === '' ? 0 : parseMoney_(p.arrears, 'المتأخرات', { allowZero: true, allowNegative: true, max: LIN.MAX_AMOUNT }),
+      received: text(p.received) === '' ? 0 : parseMoney_(p.received, 'المدفوع', { allowZero: true, max: LIN.MAX_AMOUNT })
+    };
+  },
+
+  /** يحفظ أرصدة [{ lineId, month, arrears, received }]، وكل رصيد يحل محل رصيد خطه في شهره */
+  saveStatements_: function (ctx, list, source, importId) {
+    var have = {};
+    Lines.rows_('Statements').forEach(function (x) { have[x.lineId + ':' + x.month] = x.id; });
+    var fresh = [], changes = {};
+    list.forEach(function (x) {
+      var rec = { month: x.month, arrears: x.arrears, received: x.received, source: source, importId: importId || '', byId: ctx.user.id, at: nowIso() };
+      var id = have[x.lineId + ':' + x.month];
+      if (id) changes[id] = rec;
+      else fresh.push(Object.assign({ lineId: x.lineId, carried: x.arrears, partBill: '', partPaid: 0 }, rec));
+    });
+    Db.insertMany('lines', 'Statements', fresh);
+    if (Object.keys(changes).length) Db.updateWhere('lines', 'Statements', function (x) { return changes[x.id] || null; });
+  },
+
+  /**
+   * ما تدل عليه أرصدة هذه الخطوط، دون حفظ. extra[lineId] رصيد يُضاف أو يحل محل رصيد شهره (للمعاينة).
+   * لكل رصيد بترتيب الأشهر: متأخراته تغطي أحدث فواتير الخط السابقة لشهره، وما قبلها مسدد.
+   * فاتورة عُلّمت يدوياً بتاريخ بعد نهاية شهر الرصيد كانت غير مسددة عنده، وما عُلّم قبل ذلك ليس من متأخراته.
+   * يعيد marks[billId] = تعليم أو إلغاؤه، وstate[statementId] = { carried, partBill, partPaid } لما تغيّر، وعدد ما سيُعلَّم وما سيُلغى.
+   */
+  settlePlan_: function (lineIds, extra) {
+    extra = extra || {};
+    var want = {}, stmts = {}, bills = {}, today = localDate_();
+    lineIds.forEach(function (id) { want[id] = true; });
+    Lines.rows_('Statements').forEach(function (x) { if (want[x.lineId]) (stmts[x.lineId] = stmts[x.lineId] || []).push(x); });
+    Lines.rows_('Bills').forEach(function (b) { if (want[b.lineId]) (bills[b.lineId] = bills[b.lineId] || []).push(b); });
+    var out = { marks: {}, state: {}, paid: 0, paidAmount: 0, unpaid: 0 };
+    Object.keys(want).forEach(function (lineId) {
+      var list = stmts[lineId] || [], add = extra[lineId];
+      if (add) list = list.filter(function (x) { return x.month !== add.month; }).concat([add]);
+      list = list.slice().sort(function (a, b) { return a.month.localeCompare(b.month); });
+      var own = (bills[lineId] || []).slice().sort(function (a, b) { return b.month.localeCompare(a.month); });
+      var by = {};
+      list.forEach(function (x) {
+        var end = Lines.monthEnd_(x.month), left = Math.max(0, x.arrears), open = 0, partBill = '', partPaid = 0;
+        own.forEach(function (b) {
+          if (b.month >= x.month || by[b.id]) return;
+          var manual = !!b.paidAt && b.paidMethod !== LIN.MARK_AUTO;
+          if (manual && b.paidAt <= end) return;
+          if (left > 0) {
+            if (left < b.amount) { partBill = b.id; partPaid = b.amount - left; }
+            open += Math.min(left, b.amount);
+            left = Math.max(0, left - b.amount);
+          } else if (!manual) by[b.id] = x;
+        });
+        var next = { carried: x.arrears - open, partBill: partBill, partPaid: partPaid };
+        if (x === add) Object.assign(x, next);
+        else if (x.carried !== next.carried || (x.partBill || '') !== partBill || (x.partPaid || 0) !== partPaid) out.state[x.id] = next;
+      });
+      own.forEach(function (b) {
+        var x = by[b.id], auto = !!b.paidAt && b.paidMethod === LIN.MARK_AUTO;
+        if (x) {
+          if (auto && b.paidRef === x.month) return;
+          var end = Lines.monthEnd_(x.month);
+          out.marks[b.id] = { paidAt: end < today ? end : today, paidMethod: LIN.MARK_AUTO, paidRef: x.month, paidBy: x.byId || '' };
+          if (!auto) { out.paid++; out.paidAmount += b.amount; }
+        } else if (auto) {
+          out.marks[b.id] = { paidAt: '', paidMethod: '', paidRef: '', paidBy: '' };
+          out.unpaid++;
+        }
+      });
+    });
+    return out;
+  },
+
+  /** يطبّق settlePlan_ على هذه الخطوط. يُستدعى بعد كل تغيير في فواتيرها أو أرصدتها */
+  settle_: function (ctx, lineIds, quiet) {
+    var plan = Lines.settlePlan_(lineIds);
+    if (Object.keys(plan.marks).length) {
+      Db.updateWhere('lines', 'Bills', function (b) {
+        var ch = plan.marks[b.id];
+        return ch ? Object.assign({ month: String(b.month).slice(0, 7), updatedAt: nowIso() }, ch) : null;
+      });
+    }
+    if (Object.keys(plan.state).length) {
+      Db.updateWhere('lines', 'Statements', function (x) {
+        var ch = plan.state[x.id];
+        return ch ? Object.assign({ month: String(x.month).slice(0, 7) }, ch) : null;
+      });
+    }
+    if (!quiet && (plan.paid || plan.unpaid)) {
+      Audit.log(ctx.user, 'lines', 'bills.settle', 'Bill', '', { amount: plan.paidAmount, note: 'عُلّمت مسددة: ' + plan.paid + '، أُلغي تعليمها: ' + plan.unpaid });
+    }
+    return plan;
+  },
+
+  /** آخر شهر فيه فاتورة أو رصيد */
+  lastMonth_: function () {
+    var last = '';
+    Lines.rows_('Bills').forEach(function (b) { if (b.month > last) last = b.month; });
+    Lines.rows_('Statements').forEach(function (x) { if (x.month > last) last = x.month; });
+    return last || localMonth_();
+  },
+
+  /**
+   * لكل خط الآن: arrears ما عليه لزين من قبل آخر شهر (السالب رصيد للشركة)، وcurrent ما لم يُسدد من رسوم آخر شهر، وdue مجموعهما.
+   * المتأخرات = ما حمله آخر رصيد للخط مما لا تفسره فواتير + فواتيره غير المسددة قبل آخر شهر.
+   */
+  balances_: function () {
+    var last = Lines.lastMonth_(), out = {};
+    var at = function (id) {
+      return out[id] || (out[id] = { arrears: 0, current: 0, due: 0, late: 0, since: '', stated: '', manual: false, carried: 0, partBill: '', partPaid: 0 });
+    };
+    Lines.rows_('Statements').forEach(function (x) {
+      var o = at(x.lineId);
+      if (x.month < o.stated) return;
+      o.stated = x.month; o.manual = x.source === 'manual'; o.carried = x.carried; o.partBill = x.partBill; o.partPaid = x.partPaid;
+    });
+    Lines.rows_('Bills').forEach(function (b) {
+      if (b.paidAt) return;
+      var o = at(b.lineId);
+      if (b.month >= last) { o.current += b.amount; return; }
+      o.arrears += b.id === o.partBill ? b.amount - o.partPaid : b.amount;
+      o.late++;
+      if (!o.since || b.month < o.since) o.since = b.month;
+    });
+    Object.keys(out).forEach(function (id) { var o = out[id]; o.arrears += o.carried; o.due = o.arrears + o.current; });
+    return { month: last, lines: out };
+  },
+
+  /** تبويب المتأخرات: الخطوط التي عليها شيء لزين، وما استلمته زين كما في أرصدتها */
+  arrears: function () {
+    var maps = Lines.maps_(), bal = Lines.balances_();
+    var totals = { arrears: 0, count: 0, credit: 0, current: 0, due: 0, received: 0 };
+    var rows = [];
+    Lines.rows_('Lines').forEach(function (l) {
+      var o = bal.lines[l.id];
+      if (!o || (!o.arrears && !o.current)) return;
+      if (o.arrears > 0) { totals.arrears += o.arrears; totals.count++; } else totals.credit -= o.arrears;
+      totals.current += o.current;
+      totals.due += o.due;
+      rows.push({
+        lineId: l.id, number: l.number, status: l.status, holderType: l.holderType, holderName: Lines.holderName_(l, maps), payerName: Lines.payerName_(l, maps),
+        arrears: o.arrears, current: o.current, due: o.due, late: o.late, since: o.since, stated: o.stated, manual: o.manual
+      });
+    });
+    var payments = [];
+    Lines.rows_('Statements').forEach(function (x) {
+      var l = maps.lines[x.lineId];
+      if (!l || !x.received) return;
+      if (x.month === bal.month) totals.received += x.received;
+      payments.push({ lineId: l.id, number: l.number, holderType: l.holderType, holderName: Lines.holderName_(l, maps), month: x.month, received: x.received, manual: x.source === 'manual' });
+    });
+    return {
+      month: bal.month, totals: totals,
+      rows: rows.sort(function (a, b) { return b.arrears - a.arrears || a.number.localeCompare(b.number); }),
+      payments: payments.sort(function (a, b) { return b.month.localeCompare(a.month) || a.number.localeCompare(b.number); }).slice(0, 1000)
+    };
+  },
+
+  statementSave: function (ctx, p) {
+    p = p || {};
+    return withLock(function () {
+      var line = Lines.line_(p.lineId);
+      var month = Lines.pastMonth_(p.month);
+      var v = Lines.statementInput_(p, true);
+      Lines.saveStatements_(ctx, [{ lineId: line.id, month: month, arrears: v.arrears, received: v.received }], 'manual', '');
+      var plan = Lines.settle_(ctx, [line.id], true);
+      Audit.log(ctx.user, 'lines', 'statement.save', 'Line', line.id, {
+        number: line.number, label: month, amount: v.arrears, note: 'المدفوع: ' + kwd_(v.received) + '، عُلّمت مسددة: ' + plan.paid + '، أُلغي تعليمها: ' + plan.unpaid
+      });
+      return { paid: plan.paid, unpaid: plan.unpaid };
+    });
+  },
+
+  statementRemove: function (ctx, p) {
+    return withLock(function () {
+      var line = Lines.line_(p && p.lineId), month = requireMonth_(p && p.month);
+      var removed = Db.removeWhere('lines', 'Statements', function (x) { return x.lineId === line.id && String(x.month).slice(0, 7) === month; });
+      if (!removed) throw appError('لا متأخرات مسجلة لهذا الخط في هذا الشهر.', 'NOT_FOUND');
+      var plan = Lines.settle_(ctx, [line.id], true);
+      Audit.log(ctx.user, 'lines', 'statement.delete', 'Line', line.id, { number: line.number, label: month, note: 'أُلغي تعليمها: ' + plan.unpaid });
+      return { paid: plan.paid, unpaid: plan.unpaid };
+    });
   },
 
   bills: function (ctx, p) {
@@ -401,8 +615,10 @@ var Lines = {
     var views = live.map(function (l) { return Lines.lineView_(l, maps); });
     var today = localDate_(), until = addDays_(today, LIN.COMMIT_ALERT_DAYS);
     var all = Lines.totals_(bills);
+    var late = { count: 0, amount: 0 }, bal = Lines.balances_().lines;
+    Object.keys(bal).forEach(function (id) { if (bal[id].arrears > 0) { late.count++; late.amount += bal[id].arrears; } });
     return {
-      month: month, months: months,
+      month: month, months: months, arrears: late,
       totals: Lines.totals_(of(month)),
       previous: trend[trend.length - 2].all,
       trend: trend,
@@ -522,6 +738,7 @@ var Lines = {
       var line = Lines.line_(p && p.id);
       if (Lines.rows_('Bills').some(function (b) { return b.lineId === line.id; })) throw appError('للخط فواتير مسجلة فلا يُحذف. اجعل حالته «ملغى».');
       Db.removeWhere('lines', 'Moves', function (m) { return m.lineId === line.id; });
+      Db.removeWhere('lines', 'Statements', function (x) { return x.lineId === line.id; });
       Db.remove('lines', 'Lines', line.id);
       Audit.log(ctx.user, 'lines', 'line.delete', 'Line', line.id, { number: line.number });
       return true;
@@ -563,10 +780,13 @@ var Lines = {
         var changed = ['amount', 'holderType', 'holderId', 'payer', 'partyId', 'payMethod'].some(function (k) { return String(rec[k] || '') !== String(cur[k] || ''); });
         if (changed) throw appError('الفاتورة مسددة أو محصّلة. ألغِ التعليم أولاً ثم عدّلها.');
       }
+      var stated = Lines.statementInput_(p);
       var id;
       if (cur) { Db.update('lines', 'Bills', cur.id, Object.assign(rec, { month: month })); id = cur.id; }
       else id = Db.insert('lines', 'Bills', Object.assign(rec, { lineId: line.id, month: month, createdBy: ctx.user.id, createdAt: nowIso() })).id;
+      if (stated) Lines.saveStatements_(ctx, [{ lineId: line.id, month: month, arrears: stated.arrears, received: stated.received }], 'manual', '');
       Audit.log(ctx.user, 'lines', cur ? 'bill.update' : 'bill.create', 'Bill', id, { number: line.number, label: month, amount: rec.amount });
+      Lines.settle_(ctx, [line.id]);
       return { id: id };
     });
   },
@@ -578,6 +798,7 @@ var Lines = {
       var line = Db.get('lines', 'Lines', bill.lineId);
       Db.remove('lines', 'Bills', bill.id);
       Audit.log(ctx.user, 'lines', 'bill.delete', 'Bill', bill.id, { number: line ? line.number : '', label: String(bill.month).slice(0, 7), amount: bill.amount });
+      Lines.settle_(ctx, [bill.lineId]);
       return true;
     });
   },
@@ -594,17 +815,21 @@ var Lines = {
     if (!undo) {
       date = requireDate_(p.date, 'التاريخ');
       if (date > localDate_()) throw appError('التاريخ لا يكون في المستقبل.');
-      method = Lines.enum_(p.method, LIN.MARK_METHOD, 'الطريقة');
+      method = Lines.enum_(p.method, Lines.manualMethods_(), 'الطريقة');
       if (what === 'paid' && (method === 'salary' || method === 'allowance')) throw appError('الخصم من الراتب أو المخصص للتحصيل، لا للسداد إلى زين.');
       ref = optionalText(p.ref, 60);
     }
     return withLock(function () {
-      var total = 0;
+      if (undo && what === 'paid' && Lines.rows_('Bills').some(function (b) { return ids[b.id] && b.paidAt && b.paidMethod === LIN.MARK_AUTO; })) {
+        throw appError('من المختار فواتير عُلّمت مسددة حسب رصيد زين. عدّل متأخرات خطها بدل إلغاء تعليمها.');
+      }
+      var total = 0, touched = {};
       var changed = Db.updateWhere('lines', 'Bills', function (b) {
         if (!ids[b.id]) return null;
         if (what === 'recovered' && !Lines.recovers_(b)) return null;
         if (undo ? !b[what + 'At'] : !!b[what + 'At']) return null;
         total += b.amount;
+        touched[b.lineId] = true;
         var ch = { updatedAt: nowIso(), month: String(b.month).slice(0, 7) };
         ch[what + 'At'] = date; ch[what + 'Method'] = method; ch[what + 'Ref'] = ref; ch[what + 'By'] = undo ? '' : ctx.user.id;
         return ch;
@@ -613,6 +838,7 @@ var Lines = {
         Audit.log(ctx.user, 'lines', undo ? 'bills.unmark' : 'bills.' + what, 'Bill', '', {
           label: what === 'paid' ? 'السداد إلى زين' : 'التحصيل', amount: total, date: date, note: 'عدد الفواتير: ' + changed
         });
+        if (what === 'paid') Lines.settle_(ctx, Object.keys(touched));
       }
       return { changed: changed, skipped: Object.keys(ids).length - changed };
     });
@@ -622,8 +848,22 @@ var Lines = {
   monthClear: function (ctx, p) {
     var month = requireMonth_(p && p.month);
     return withLock(function () {
-      var removed = Db.removeWhere('lines', 'Bills', function (b) { return String(b.month).slice(0, 7) === month && !Lines.locked_(b); });
-      if (removed) Audit.log(ctx.user, 'lines', 'bills.clear', 'Bill', month, { label: month, note: 'عدد الفواتير: ' + removed });
+      var touched = {};
+      var removed = Db.removeWhere('lines', 'Bills', function (b) {
+        var hit = String(b.month).slice(0, 7) === month && !Lines.locked_(b);
+        if (hit) touched[b.lineId] = true;
+        return hit;
+      });
+      // أرصدة ملف الشهر تذهب معه، فيعود ما علّمته مسدداً
+      var stated = Db.removeWhere('lines', 'Statements', function (x) {
+        var hit = String(x.month).slice(0, 7) === month && x.source === 'pdf';
+        if (hit) touched[x.lineId] = true;
+        return hit;
+      });
+      if (removed || stated) {
+        Lines.settle_(ctx, Object.keys(touched), true);
+        Audit.log(ctx.user, 'lines', 'bills.clear', 'Bill', month, { label: month, note: 'عدد الفواتير: ' + removed });
+      }
       return { removed: removed };
     });
   },
@@ -692,6 +932,10 @@ var Lines = {
       if (!sums[x.number]) { sums[x.number] = { number: x.number, amount: 0, rows: 0 }; order.push(x.number); }
       sums[x.number].amount += x.amount;
       sums[x.number].rows++;
+      if (x.arrears !== undefined) {
+        sums[x.number].arrears = (sums[x.number].arrears || 0) + x.arrears;
+        sums[x.number].received = (sums[x.number].received || 0) + x.received;
+      }
     });
     var items = [];
     order.forEach(function (n) {
@@ -703,11 +947,12 @@ var Lines = {
 
   /**
    * فاتورة زين PDF: كل صف سطر من الصفحة وخلاياه من اليسار. سطر الخط رقم وأربعة مبالغ ترتيبها من اليسار:
-   * الإجمالي، الجديدة، المدفوعة، السابقة. المبلغ المأخوذ «الفاتورة الجديدة». ومن رأس الفاتورة: الشهر ورقم العقد ومبالغ الفترة.
+   * الإجمالي، الجديدة، المدفوعة (بالسالب)، السابقة. المبلغ المأخوذ «الفاتورة الجديدة»، ومتأخرات الخط ما بقي من إجماليه بعدها.
+   * ومن رأس الفاتورة: الشهر ورقم العقد ومبالغ الفترة.
    */
   zain_: function (rows) {
     var MONEY = /^-?(\d{1,3}(,\d{3})+|\d+)\.\d{3}$/;
-    var found = [], pdf = { month: '', contractNo: '', periodTotal: null, linesTotal: 0, unbalanced: [] };
+    var found = [], pdf = { month: '', contractNo: '', periodTotal: null, linesTotal: 0, unbalanced: [], arrears: 0, credit: 0, received: 0 };
     rows.forEach(function (raw) {
       var cells = [];
       for (var i = 0; i < raw.length; i++) {
@@ -722,8 +967,11 @@ var Lines = {
       if (amounts.length === 4 && phones.length === 1) {
         var total = amounts[0], fresh = amounts[1], paid = amounts[2], previous = amounts[3];
         if (previous + paid + fresh !== total) pdf.unbalanced.push(phones[0]);
+        var rest = total - fresh;
         pdf.linesTotal += fresh;
-        found.push({ number: phones[0], amount: fresh });
+        if (rest > 0) pdf.arrears += rest; else pdf.credit -= rest;
+        pdf.received -= paid;
+        found.push({ number: phones[0], amount: fresh, arrears: rest, received: -paid });
         return;
       }
       var text = cells.join(' ').replace(/[أإآ]/g, 'ا'); // i18n:line
@@ -780,6 +1028,7 @@ var Lines = {
       matched.push({
         lineId: line.id, number: it.number, amount: it.amount, rows: it.rows, holderName: Lines.holderName_(snap, maps), payerName: Lines.payerName_(snap, maps),
         existing: old ? old.amount : null, locked: !!old && Lines.locked_(old), cancelled: line.status === 'cancelled',
+        arrears: it.arrears, received: it.received,
         moved: moves.some(function (m, i) { return i > 0 && m.fromDate.slice(0, 7) === month; })
       });
     });
@@ -807,7 +1056,13 @@ var Lines = {
     };
     if (parsed.pdf) {
       var ours = Lines.settings_().contractNo.replace(/\D/g, '');
-      out.pdf = Object.assign({ contractMismatch: !!ours && !!parsed.pdf.contractNo && ours !== parsed.pdf.contractNo }, parsed.pdf);
+      // ما سيُعلَّم مسدداً من الفواتير السابقة عند الحفظ
+      var extra = {};
+      m.matched.forEach(function (it) { extra[it.lineId] = { lineId: it.lineId, month: month, arrears: it.arrears, received: it.received, byId: ctx.user.id }; });
+      var plan = Lines.settlePlan_(Object.keys(extra), extra);
+      out.pdf = Object.assign({
+        contractMismatch: !!ours && !!parsed.pdf.contractNo && ours !== parsed.pdf.contractNo, settle: plan.paid, settleAmount: plan.paidAmount, unsettle: plan.unpaid
+      }, parsed.pdf);
     }
     return out;
   },
@@ -856,8 +1111,12 @@ var Lines = {
           return changes[b.id] === undefined ? null : { amount: changes[b.id], month: month, importId: importId, updatedAt: nowIso() };
         });
       }
+      if (parsed.pdf) {
+        Lines.saveStatements_(ctx, m.matched.map(function (it) { return { lineId: it.lineId, month: month, arrears: it.arrears, received: it.received }; }), 'pdf', importId);
+      }
+      var plan = Lines.settle_(ctx, m.matched.map(function (it) { return it.lineId; }), true);
       var out = {
-        month: month, added: fresh.length, updated: updated, kept: kept, newLines: newLines, total: total,
+        month: month, added: fresh.length, updated: updated, kept: kept, newLines: newLines, total: total, settled: plan.paid,
         unmatched: m.unmatched.map(function (x) { return x.number; })
       };
       Db.insert('lines', 'Imports', {
@@ -865,7 +1124,7 @@ var Lines = {
         total: total, unmatched: out.unmatched, byId: ctx.user.id, at: nowIso()
       });
       Audit.log(ctx.user, 'lines', 'bills.import', 'Import', importId, {
-        label: month, file: optionalText(p.fileName, 120), amount: total, note: 'جديدة: ' + out.added + '، محدّثة: ' + updated + '، خطوط مضافة: ' + newLines
+        label: month, file: optionalText(p.fileName, 120), amount: total, note: 'جديدة: ' + out.added + '، محدّثة: ' + updated + '، خطوط مضافة: ' + newLines + '، عُلّمت مسددة: ' + plan.paid
       });
       return out;
     });
@@ -1134,13 +1393,14 @@ var Lines = {
 
   // ───────── التراجع عن استيراد ملف الخطوط ─────────
   /**
-   * drop: خطوط أضافها ملف الخطوط وبقيت كما تركها (سطر واحد من الملف، بلا فواتير، ولم تُعدَّل). keep: ما عداها،
+   * drop: خطوط أضافها ملف الخطوط وبقيت كما تركها (سطر واحد من الملف، بلا فواتير ولا متأخرات، ولم تُعدَّل). keep: ما عداها،
    * ومنه خط كان مسجلاً قبل الملف وأخذ منه مستلمه. people وparties: من أنشأهم الملف ولا يبقى لهم أثر بعد الحذف.
    */
   undoPlan_: function () {
     var moves = {}, billed = {}, gone = {}, drop = [], keep = [];
     Lines.rows_('Moves').forEach(function (m) { (moves[m.lineId] = moves[m.lineId] || []).push(m); });
     Lines.rows_('Bills').forEach(function (b) { billed[b.lineId] = true; });
+    Lines.rows_('Statements').forEach(function (x) { billed[x.lineId] = true; });
     Lines.rows_('Lines').forEach(function (l) {
       var own = moves[l.id] || [];
       // ما يضيفه الملف يتطابق وقت إنشائه وتعديله، وكل تعديل بعده يفرّق بينهما
@@ -1301,6 +1561,9 @@ var Lines = {
       'lin.lines': { perm: view, fn: Lines.lines },
       'lin.line': { perm: view, fn: Lines.line },
       'lin.bills': { perm: view, fn: Lines.bills },
+      'lin.arrears': { perm: view, fn: Lines.arrears },
+      'lin.statement.save': { perm: mgr, fn: Lines.statementSave },
+      'lin.statement.remove': { perm: mgr, fn: Lines.statementRemove },
       'lin.line.save': { perm: mgr, fn: Lines.lineSave },
       'lin.line.transfer': { perm: mgr, fn: Lines.lineTransfer },
       'lin.line.remove': { perm: mgr, fn: Lines.lineRemove },

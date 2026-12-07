@@ -9,10 +9,10 @@ import { Button } from '../../ui/Button';
 import { TabNav } from '../../ui/Controls';
 import { Select, TextInput, Textarea } from '../../ui/Field';
 import { Dialog } from '../../ui/Overlay';
-import { toInput } from '../custody/shared';
+import { kwd, toInput } from '../custody/shared';
 import type { BillState, BillView, HolderType, LineData, LineStatus, LineView, LinLookups, PayMethod, Payer } from './types';
 
-export const LIN_KEYS = ['lin.lookups', 'lin.mine', 'lin.dashboard', 'lin.lines', 'lin.line', 'lin.bills'];
+export const LIN_KEYS = ['lin.lookups', 'lin.mine', 'lin.dashboard', 'lin.lines', 'lin.line', 'lin.bills', 'lin.arrears'];
 
 export const useLinLookups = () => useApi<LinLookups>('lin.lookups', {}, { staleTime: 60_000 });
 
@@ -28,6 +28,7 @@ export function LinLayout() {
     { to: '/lines', label: tr("نظرة عامة"), end: true },
     { to: '/lines/list', label: tr("الخطوط") },
     { to: '/lines/bills', label: tr("الفواتير الشهرية") },
+    { to: '/lines/arrears', label: tr("المتأخرات") },
     { to: '/lines/me', label: tr("خطّي") },
     ...(manager ? [{ to: '/lines/settings', label: tr("الإعدادات") }] : [])
   ];
@@ -46,6 +47,11 @@ export const StateBadge = ({ b }: { b: BillView }) => <Badge tone={STATE_TONE[b.
 
 const STATUS_TONE: Record<LineStatus, 'ok' | 'warn' | 'neutral'> = { active: 'ok', suspended: 'warn', cancelled: 'neutral' };
 export const LineStatusBadge = ({ l }: { l: LineView }) => <Badge tone={STATUS_TONE[l.status]}>{l.statusLabel}</Badge>;
+
+/** مبلغ على الخط لزين: الموجب متأخرات، والسالب رصيد للشركة عند زين */
+export const Owed = ({ fils }: { fils: number }) => (fils < 0
+  ? <span className="inline-flex items-center gap-1.5 whitespace-nowrap"><span className="num ltr font-semibold text-ok">{kwd(-fils)}</span><Badge tone="ok">{tr("رصيد")}</Badge></span>
+  : <span className={'num ltr inline-block whitespace-nowrap font-semibold' + (fils > 0 ? ' text-warn' : '')}>{kwd(fils)}</span>);
 
 export const Phone = ({ n }: { n: string }) => <span className="num ltr inline-block font-semibold">{n}</span>;
 
@@ -211,14 +217,67 @@ export function NewBillDialog({ L, line, onClose }: { L: LinLookups; line: LineV
   const [month, setMonth] = useState(L.month);
   const [amount, setAmount] = useState(toInput(line.monthlyFee));
   const [note, setNote] = useState('');
+  const [arrears, setArrears] = useState('');
+  const [received, setReceived] = useState('');
   const save = useAction('lin.bill.save', { invalidate: LIN_KEYS, success: tr("تم الحفظ"), onSuccess: onClose });
   return (
-    <Dialog open onClose={onClose} title={tr("فاتورة للخط {0}", line.number)} onSubmit={() => save.mutate({ lineId: line.id, month, amount, note })}
+    <Dialog open onClose={onClose} title={tr("فاتورة للخط {0}", line.number)} onSubmit={() => save.mutate({ lineId: line.id, month, amount, note, arrears, received })}
       footer={<Footer onClose={onClose} loading={save.isPending} label={tr("حفظ")} />}>
       <div className="flex flex-col gap-3">
         <TextInput label={tr("الشهر")} type="month" required max={L.month} value={month} onChange={(e) => setMonth(e.target.value)} />
         <TextInput label={tr("المبلغ (د.ك)")} required ltr inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
         <TextInput label={tr("ملاحظة")} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <TextInput label={tr("المتأخرات قبل هذا الشهر (د.ك)")} ltr value={arrears} onChange={(e) => setArrears(e.target.value)} />
+          <TextInput label={tr("المدفوع خلال الشهر (د.ك)")} ltr inputMode="decimal" value={received} onChange={(e) => setReceived(e.target.value)} />
+        </div>
+        <p className="m-0 text-[12px] text-muted">{tr("اختياريان، كما في فاتورة زين. فواتير الخط السابقة التي لا تشملها المتأخرات تُعلَّم «سُددت لزين»، الأقدم أولاً.")}</p>
+      </div>
+    </Dialog>
+  );
+}
+
+/** متأخرات خط عند زين وما دُفع عنه في شهر، يدوياً. بلا lineId يُختار الخط من القائمة */
+export function StatementDialog({ L, lineId: fixed, month: initial, onClose }: { L: LinLookups; lineId?: string; month?: string; onClose: () => void }) {
+  const lines = useApi<LineView[]>('lin.lines', {}, { enabled: !fixed });
+  const [lineId, setLineId] = useState(fixed || '');
+  const [month, setMonth] = useState(initial && initial <= L.month ? initial : L.month);
+  const line = useApi<LineData>('lin.line', { id: lineId }, { enabled: !!lineId });
+  const existing = line.data?.statements.find((x) => x.month === month);
+  // الحقلان يأخذان ما هو مسجل للخط في الشهر المختار، إلى أن يكتب المستخدم
+  const key = line.data ? lineId + ':' + month : '';
+  const [draft, setDraft] = useState({ key: '', arrears: '', received: '' });
+  const values = draft.key === key ? draft : { key, arrears: existing ? String(existing.arrears / 1000) : '', received: existing?.received ? String(existing.received / 1000) : '' };
+  const [confirming, setConfirming] = useState(false);
+  const done = (r: { paid: number; unpaid: number }) => [tr("تم الحفظ"), r.paid ? tr("عُلّمت مسددة: {0}", r.paid) : '', r.unpaid ? tr("أُلغي تعليمها: {0}", r.unpaid) : ''].filter(Boolean).join(' · ');
+  const save = useAction<Record<string, unknown>, { paid: number; unpaid: number }>('lin.statement.save', { invalidate: LIN_KEYS, success: done, onSuccess: onClose });
+  const remove = useAction<Record<string, unknown>, { paid: number; unpaid: number }>('lin.statement.remove', { invalidate: LIN_KEYS, success: tr("حُذفت المتأخرات المسجلة"), onSuccess: onClose });
+  const number = line.data?.line.number || '';
+  return (
+    <Dialog open onClose={onClose} title={number ? tr("متأخرات الخط {0}", number) : tr("إدخال المتأخرات والمدفوع")}
+      onSubmit={() => save.mutate({ lineId, month, arrears: values.arrears, received: values.received })}
+      footer={<><Button type="submit" variant="primary" className="flex-1" disabled={!key} loading={save.isPending}>{tr("حفظ")}</Button><Button variant="ghost" onClick={onClose}>{tr("تراجع")}</Button></>}>
+      <div className="flex flex-col gap-3">
+        {!fixed && (
+          <Select label={tr("الخط")} required value={lineId} onChange={(e) => { setLineId(e.target.value); setConfirming(false); }}
+            options={[{ value: '', label: lines.data ? tr("اختر") : tr("جارٍ التحميل") }, ...(lines.data || []).map((l) => ({ value: l.id, label: `${l.number} — ${holderText(l)}` }))]} />
+        )}
+        <TextInput label={tr("الشهر")} type="month" required max={L.month} value={month} onChange={(e) => { setMonth(e.target.value); setConfirming(false); }} />
+        {line.isError && <ErrorBox message={(line.error as Error).message} onRetry={() => line.refetch()} />}
+        <TextInput label={tr("المتأخرات قبل هذا الشهر (د.ك)")} required ltr disabled={!key} value={values.arrears}
+          hint={tr("ما بقي لزين من فواتير الأشهر السابقة. بالسالب إن كان للشركة رصيد عند زين.")} onChange={(e) => setDraft({ ...values, arrears: e.target.value })} />
+        <TextInput label={tr("المدفوع خلال الشهر (د.ك)")} ltr inputMode="decimal" disabled={!key} value={values.received} onChange={(e) => setDraft({ ...values, received: e.target.value })} />
+        <p className="m-0 text-[12px] text-muted">{tr("فواتير الخط السابقة التي لا تشملها المتأخرات تُعلَّم «سُددت لزين»، الأقدم أولاً.")}</p>
+        {existing && (confirming
+          ? <div className="flex flex-wrap items-center gap-2 rounded-lg bg-bad-bg px-3 py-2 text-[13px] text-bad">
+              <span className="flex-1">{tr("تُحذف متأخرات {0} المسجلة لهذا الخط، ويُلغى ما عُلّم مسدداً بسببها.", monthLabel(month))}</span>
+              <Button size="sm" variant="danger" loading={remove.isPending} onClick={() => remove.mutate({ lineId, month })}>{tr("حذف")}</Button>
+              <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>{tr("تراجع")}</Button>
+            </div>
+          : <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
+              <span className="flex-1">{existing.manual ? tr("مسجلة لهذا الشهر يدوياً.") : tr("مسجلة لهذا الشهر من فاتورة زين.")}</span>
+              <Button size="sm" variant="danger-outline" icon="trash" onClick={() => setConfirming(true)}>{tr("حذف المسجل")}</Button>
+            </div>)}
       </div>
     </Dialog>
   );

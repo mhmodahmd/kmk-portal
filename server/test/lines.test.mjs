@@ -238,7 +238,10 @@ test('lines: the Zain PDF bill gives the month, the new charge per line, and war
   eq(pv.matched.map((m) => [m.number, m.amount, m.holderName]), [['99000001', 1500, 'أحمد']]);
   eq(pv.unmatched.map((m) => [m.number, m.amount]), [['99000002', 5000], ['99000003', 1000000], ['99000004', 2000]], 'the new charge, not the total');
   eq([pv.rows, pv.invalid], [5, 1], 'a credit is not recorded as a bill');
-  eq(pv.pdf, { contractMismatch: false, month: '2026-10', contractNo: '1234567', periodTotal: 1009500, linesTotal: 1007500, unbalanced: ['99000004'] });
+  eq(pv.pdf, {
+    contractMismatch: false, settle: 0, settleAmount: 0, unsettle: 0, month: '2026-10', contractNo: '1234567', periodTotal: 1009500, linesTotal: 1007500,
+    unbalanced: ['99000004'], arrears: 39500, credit: 0, received: 10000
+  });
   s.ok('lin.settings.save', { contractNo: '7654321' }, s.T.sara);
   eq(s.ok('lin.import.preview', { format: 'zain-pdf', rows: ZAIN_PDF }, s.T.sara).pdf.contractMismatch, true);
   const r = s.ok('lin.import.commit', { format: 'zain-pdf', rows: ZAIN_PDF, add: ['99000002'], fileName: 'bill.pdf' }, s.T.sara);
@@ -502,4 +505,150 @@ test('lines: undoing a register on an empty module leaves no lines, recipients o
   s.ok('lin.register.undo', { expect: 7 }, s.T.sara);
   const left = s.ok('lin.lookups', {}, s.T.sara);
   eq([s.ok('lin.lines', {}, s.T.sara), left.people, left.parties], [[], [], []]);
+});
+
+// فاتورة زين مصطنعة لشهر: لكل خط [الرقم، الرصيد السابق، المدفوع، رسوم الشهر] بالدينار
+const kd = (n) => n.toFixed(3);
+const zainPdf = (month, lines) => [
+  ZAIN_PDF[0],
+  [ZAIN_PDF[1][0], month.replace('-', '/') + '/01', ZAIN_PDF[1][2]],
+  ...lines.map(([n, previous, paid, fresh]) => lineRow(n, kd(previous - paid + fresh), kd(fresh), paid ? ['-', kd(paid)] : ['0.000'], kd(previous)))
+];
+
+test('lines: the Zain PDF keeps what each line still owes Zain and what Zain received', () => {
+  const s = setup();
+  const a = s.add({ number: '99000001', holderType: 'employee', holderId: s.emp.ahmad.id });
+  s.add({ number: '99000002' });
+  eq(s.fail('lin.arrears', {}, s.T.ahmad).code, 'FORBIDDEN');
+  eq(s.ok('lin.arrears', {}, s.T.huda).rows, []);
+  const pv = s.ok('lin.import.preview', { format: 'zain-pdf', rows: ZAIN_PDF }, s.T.sara);
+  eq(pv.matched.map((m) => [m.number, m.arrears, m.received]), [['99000001', 1500, 0], ['99000002', 0, 10000]]);
+  s.ok('lin.import.commit', { format: 'zain-pdf', rows: ZAIN_PDF, fileName: 'bill.pdf' }, s.T.sara);
+  const d = s.ok('lin.arrears', {}, s.T.huda);
+  eq(d.month, '2026-10');
+  // لا فواتير سابقة في النظام: المتأخرات كلها رصيد محمول من قبله
+  eq(d.rows.map((r) => [r.number, r.holderName, r.arrears, r.current, r.due, r.late, r.stated, r.manual]), [
+    ['99000001', 'أحمد', 1500, 1500, 3000, 0, '2026-10', false], ['99000002', '', 0, 5000, 5000, 0, '2026-10', false]
+  ]);
+  eq(d.totals, { arrears: 1500, count: 1, credit: 0, current: 6500, due: 8000, received: 10000 });
+  eq(d.payments.map((x) => [x.number, x.month, x.received, x.manual]), [['99000002', '2026-10', 10000, false]]);
+  eq(s.view(a).zain, { arrears: 1500, current: 1500, due: 3000, stated: '2026-10' });
+  eq(s.view(a).statements, [{ month: '2026-10', arrears: 1500, received: 0, manual: false }]);
+  eq(s.ok('lin.dashboard', {}, s.T.huda).arrears, { count: 1, amount: 1500 });
+  // استيراد Excel لا يحمل أرصدة
+  s.ok('lin.import.commit', { month: '2026-11', rows: [['99000001', '2.000']] }, s.T.sara);
+  eq(s.view(a).statements.length, 1);
+  eq(s.ok('lin.arrears', {}, s.T.huda).rows.map((r) => [r.number, r.arrears, r.current]), [['99000002', 5000, 0], ['99000001', 3000, 2000]]);
+});
+
+test('lines: payments in the Zain bill settle the oldest bills first, and are recalculated on re-import', () => {
+  const s = setup();
+  const ids = ['99000001', '99000002', '99000003', '99000004', '99000005'].map((number) => s.add({ number }));
+  ids.slice(0, 3).forEach((id) => s.bill(id, '2026-09', '4'));
+  ids.forEach((id) => s.bill(id, '2026-10', '6'));
+  const before = s.ok('lin.arrears', {}, s.T.sara);
+  eq([before.month, before.totals.arrears, before.totals.count, before.totals.current], ['2026-10', 12000, 3, 30000]);
+
+  // 1: سُدد كل السابق · 2: سُدد 4 فبقي أكتوبر · 3: سُدد 7 فبقي من أكتوبر 3 · 4: عليه 20 من قبل النظام · 5: دُفع أكثر مما عليه
+  const NOV = zainPdf('2026-11', [['99000001', 10, 10, 5], ['99000002', 10, 4, 5], ['99000003', 10, 7, 5], ['99000004', 26, 0, 5], ['99000005', 6, 9, 5]]);
+  const pv = s.ok('lin.import.preview', { format: 'zain-pdf', rows: NOV }, s.T.sara);
+  eq([pv.month, pv.pdf.settle, pv.pdf.settleAmount, pv.pdf.unsettle, pv.pdf.arrears, pv.pdf.credit, pv.pdf.received], ['2026-11', 5, 24000, 0, 35000, 3000, 30000]);
+  eq(pv.matched.map((m) => [m.arrears, m.received]), [[0, 10000], [6000, 4000], [3000, 7000], [26000, 0], [-3000, 9000]]);
+  eq(s.ok('lin.bills', { month: '2026-10' }, s.T.sara).totals.unpaidCount, 5, 'preview marks nothing');
+
+  const r = s.ok('lin.import.commit', { format: 'zain-pdf', rows: NOV, fileName: 'nov.pdf' }, s.T.sara);
+  eq([r.month, r.added, r.settled], ['2026-11', 5, 5]);
+  const bills = (id) => s.view(id).bills.map((b) => [b.month, b.state, b.paidAt, b.paidMethodLabel, b.paidRef]);
+  // فاتورة الشهر نفسه لا تُعلَّم، والتاريخ نهاية شهر الرصيد أو اليوم إن سبقها
+  eq(bills(ids[0]), [
+    ['2026-11', 'unpaid', '', '', ''], ['2026-10', 'done', '2026-11-15', 'حسب رصيد زين', '2026-11'], ['2026-09', 'done', '2026-11-15', 'حسب رصيد زين', '2026-11']
+  ]);
+  eq(bills(ids[1]).map((b) => b[1]), ['unpaid', 'unpaid', 'done']);
+  eq(bills(ids[2]).map((b) => b[1]), ['unpaid', 'unpaid', 'done'], 'a partly paid bill stays unpaid');
+  eq(bills(ids[4]).map((b) => b[1]), ['unpaid', 'done']);
+  const rows = () => s.ok('lin.arrears', {}, s.T.sara).rows.map((x) => [x.number, x.arrears, x.current, x.due]);
+  eq(rows(), [
+    ['99000004', 26000, 5000, 31000], ['99000002', 6000, 5000, 11000], ['99000003', 3000, 5000, 8000], ['99000001', 0, 5000, 5000], ['99000005', -3000, 5000, 2000]
+  ]);
+  const d = s.ok('lin.arrears', {}, s.T.sara);
+  eq([d.month, d.totals], ['2026-11', { arrears: 35000, count: 3, credit: 3000, current: 25000, due: 57000, received: 30000 }]);
+  eq(d.rows.slice(0, 3).map((x) => [x.late, x.since]), [[1, '2026-10'], [1, '2026-10'], [1, '2026-10']]);
+  eq(s.ok('lin.month.clear', { month: '2026-10' }, s.T.sara).removed, 3, 'bills settled by Zain are kept');
+  ids.slice(1, 4).forEach((id) => s.bill(id, '2026-10', '6'));
+  eq(rows()[0], ['99000004', 26000, 5000, 31000], 'a bill entered again is counted once');
+
+  // إعادة الاستيراد لا تغيّر شيئاً، وملف مصحَّح يعيد الحساب
+  eq(s.ok('lin.import.commit', { format: 'zain-pdf', rows: NOV }, s.T.sara).settled, 0);
+  eq(rows().map((x) => x[1]), [26000, 6000, 3000, 0, -3000]);
+  const fixed = zainPdf('2026-11', [['99000001', 10, 4, 5], ['99000002', 10, 4, 5], ['99000003', 10, 7, 5], ['99000004', 26, 0, 5], ['99000005', 6, 9, 5]]);
+  s.ok('lin.import.commit', { format: 'zain-pdf', rows: fixed }, s.T.sara);
+  eq(bills(ids[0]).map((b) => b[1]), ['unpaid', 'unpaid', 'done']);
+  const sep = s.view(ids[0]).bills[2].id, oct4 = s.view(ids[3]).bills[1].id, oct3 = s.view(ids[2]).bills[1].id;
+  truthy(s.fail('lin.bills.mark', { ids: [sep], what: 'paid', undo: true }, s.T.sara).message.includes('رصيد زين'));
+  truthy(s.fail('lin.bills.mark', { ids: [oct4], what: 'paid', date: '2026-11-10', method: 'statement' }, s.T.sara).message.includes('الطريقة'));
+  eq(s.ok('lin.lookups', {}, s.T.sara).markMethods.some((m) => m.id === 'statement'), false);
+
+  // سداد يدوي بعد شهر الرصيد يُنقص المتأخرات، وما حمله الرصيد من قبل النظام يبقى
+  s.clock.advance(20 * 86400000);
+  s.mark([oct4, oct3], 'paid', { date: '2026-12-03' });
+  eq(rows().filter((x) => x[0] === '99000004' || x[0] === '99000003'), [['99000004', 20000, 5000, 25000], ['99000003', 0, 5000, 5000]]);
+  s.mark([oct3], 'paid', { undo: true });
+  eq(rows().find((x) => x[0] === '99000003'), ['99000003', 3000, 5000, 8000]);
+
+  // حذف فواتير الشهر يحذف أرصدة ملفه ويعيد ما علّمته مسدداً
+  eq(s.ok('lin.month.clear', { month: '2026-11' }, s.T.sara), { removed: 5 });
+  eq(bills(ids[0]).map((b) => b[1]), ['unpaid', 'unpaid']);
+  eq(bills(ids[3]).map((b) => [b[0], b[1], b[3]]), [['2026-10', 'done', 'تحويل بنكي']], 'a manual mark stays');
+  const after = s.ok('lin.arrears', {}, s.T.sara);
+  eq([after.month, after.payments, after.totals.arrears, after.totals.current], ['2026-10', [], 12000, 24000]);
+});
+
+test('lines: arrears and payments can be entered by hand', () => {
+  const s = setup();
+  const id = s.add({ number: '99000001', holderType: 'employee', holderId: s.emp.ahmad.id });
+  s.bill(id, '2026-09', '4');
+  s.bill(id, '2026-10', '6');
+  const entry = { lineId: id, month: '2026-11', arrears: '6', received: '4' };
+  eq(s.fail('lin.statement.save', entry, s.T.huda).code, 'FORBIDDEN');
+  truthy(s.fail('lin.statement.save', { ...entry, arrears: '' }, s.T.sara).message.includes('المتأخرات'));
+  truthy(s.fail('lin.statement.save', { ...entry, received: '-1' }, s.T.sara).message.includes('سالب'));
+  truthy(s.fail('lin.statement.save', { ...entry, month: '2026-12' }, s.T.sara).message.includes('لم يأتِ'));
+  eq(s.ok('lin.statement.save', entry, s.T.sara), { paid: 1, unpaid: 0 });
+  const row = () => s.ok('lin.arrears', {}, s.T.sara).rows.map((x) => [x.number, x.arrears, x.current, x.stated, x.manual]);
+  eq(row(), [['99000001', 6000, 0, '2026-11', true]]);
+  eq(s.view(id).bills.map((b) => [b.month, b.state, b.paidMethodLabel]), [['2026-10', 'unpaid', ''], ['2026-09', 'done', 'حسب رصيد زين']]);
+  eq(s.ok('lin.arrears', {}, s.T.sara).payments.map((x) => [x.month, x.received, x.manual]), [['2026-11', 4000, true]]);
+  // رصيد للشركة: كل السابق مسدد
+  eq(s.ok('lin.statement.save', { ...entry, arrears: '-2', received: '' }, s.T.sara), { paid: 1, unpaid: 0 });
+  eq([row(), s.ok('lin.arrears', {}, s.T.sara).totals.credit], [[['99000001', -2000, 0, '2026-11', true]], 2000]);
+  eq(s.view(id).statements, [{ month: '2026-11', arrears: -2000, received: 0, manual: true }]);
+  eq(s.ok('lin.statement.remove', { lineId: id, month: '2026-11' }, s.T.sara), { paid: 0, unpaid: 2 });
+  eq(s.fail('lin.statement.remove', { lineId: id, month: '2026-11' }, s.T.sara).code, 'NOT_FOUND');
+  eq(row(), [['99000001', 4000, 6000, '', false]]);
+
+  // مع فاتورة تُدخل يدوياً: المبلغ والمتأخرات والمدفوع معاً
+  truthy(s.fail('lin.bill.save', { lineId: id, month: '2026-11', amount: '5', arrears: 'x' }, s.T.sara).message.includes('المتأخرات'));
+  eq(s.view(id).bills.length, 2, 'a bad balance saves no bill');
+  s.ok('lin.bill.save', { lineId: id, month: '2026-11', amount: '5', arrears: '10', received: '1.5' }, s.T.sara);
+  eq(row(), [['99000001', 10000, 5000, '2026-11', true]]);
+  eq(s.view(id).bills.map((b) => b.state), ['unpaid', 'unpaid', 'unpaid']);
+  truthy(JSON.stringify(s.ok('audit.list', { module: 'lines' }, s.A)).includes('statement.save'));
+
+  // خط عليه متأخرات بلا فواتير يُحذف ومتأخراته معه
+  const spare = s.add({ number: '99000002' });
+  s.ok('lin.statement.save', { lineId: spare, month: '2026-11', arrears: '3' }, s.T.sara);
+  eq(row().map((x) => x[0]), ['99000001', '99000002']);
+  eq(s.ok('lin.line.remove', { id: spare }, s.T.sara), true);
+  eq(row().map((x) => x[0]), ['99000001']);
+});
+
+test('lines: a bill Zain reports as paid is still given to a recipient recorded later', () => {
+  const s = setup();
+  const id = s.add({ number: '99000001' });
+  s.bill(id, '2026-10', '6');
+  s.ok('lin.import.commit', { format: 'zain-pdf', rows: zainPdf('2026-11', [['99000001', 6, 6, 5]]) }, s.T.sara);
+  eq(s.view(id).bills.map((b) => [b.month, b.state]), [['2026-11', 'unpaid'], ['2026-10', 'done']]);
+  const r = s.ok('lin.line.transfer', { id, holderType: 'employee', holderId: s.emp.ahmad.id, payer: 'holder', payMethod: 'recover', date: '2026-10-01' }, s.T.sara);
+  eq(r.bills, 2);
+  eq(s.view(id).bills.map((b) => [b.month, b.holderName, b.state]), [['2026-11', 'أحمد', 'unpaid'], ['2026-10', 'أحمد', 'to_recover']]);
 });

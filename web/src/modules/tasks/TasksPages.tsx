@@ -18,6 +18,7 @@ export function TasksLayout() {
   const items = [
     { to: '/tasks', label: tr("مهامي"), end: true },
     { to: '/tasks/overview', label: tr("نظرة عامة") },
+    { to: '/tasks/plans', label: tr("خطط العمل") },
     { to: '/tasks/assigned', label: tr("أسندتها") },
     { to: '/tasks/watching', label: tr("أتابعها") },
     ...(L?.hasTeam || L?.isManager ? [{ to: '/tasks/team', label: tr("مهام فريقي") }] : []),
@@ -92,6 +93,8 @@ export function TaskListPage({ view }: { view: 'created' | 'watching' | 'team' |
   const [status, setStatus] = useState<'open' | 'review' | 'done' | 'all'>('open');
   const [assignee, setAssignee] = useState('');
   const [project, setProject] = useState('');
+  // '' الكل · none بلا خطط · أو معرّف خطة
+  const [plan, setPlan] = useState('');
   const [search, setSearch] = useState('');
   const [mode, setMode] = useTaskMode();
   const board = mode === 'board';
@@ -99,12 +102,13 @@ export function TaskListPage({ view }: { view: 'created' | 'watching' | 'team' |
   const q = useApi<TaskView[]>('tsk.list', { view, old: !board && (status === 'done' || status === 'all'), assigneeId: assignee || undefined, projectId: project || undefined });
   const toggle = useToggleDone();
   const rows = useMemo(() => (q.data || []).filter((t) => {
+    if (plan && (plan === 'none' ? !!t.planId : t.planId !== plan)) return false;
     if (board) return matchTask(t, search);
     if (status === 'open' && !(t.status === 'todo' || t.status === 'doing' || t.status === 'review')) return false;
     if (status === 'review' && t.status !== 'review') return false;
     if (status === 'done' && t.status !== 'done') return false;
     return matchTask(t, search);
-  }), [q.data, status, search, board]);
+  }), [q.data, status, search, board, plan]);
   const L = lk.data;
   const people = view === 'all' ? L?.everyone : L?.people;
   return (
@@ -119,6 +123,10 @@ export function TaskListPage({ view }: { view: 'created' | 'watching' | 'team' |
         {(L?.projects.length || 0) > 0 && (
           <Select label={tr("المشروع")} className="w-44" value={project} onChange={(e) => setProject(e.target.value)}
             options={[{ value: '', label: tr("الكل") }, ...(L?.projects || []).map((p) => ({ value: p.id, label: p.name }))]} />
+        )}
+        {(L?.plans?.length || 0) > 0 && (
+          <Select label={tr("الخطة")} className="w-44" value={plan} onChange={(e) => setPlan(e.target.value)}
+            options={[{ value: '', label: tr("الكل") }, { value: 'none', label: tr("بلا خطط") }, ...(L?.plans || []).map((p) => ({ value: p.id, label: p.name }))]} />
         )}
         <div className="min-w-[200px] flex-1"><SearchBox id="tsk-search" value={search} onChange={setSearch} placeholder={SEARCH_HINT} /></div>
         <ModeToggle value={mode} onChange={setMode} />

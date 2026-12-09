@@ -12,6 +12,7 @@
  *   ومهام فرعية بمستوى واحد (parentId).
  * - المهمة الخاصة (private): لا يراها إلا منشئها (ولا مدير المهام ولا مدير النظام)، مسندة إليه دائماً وبلا متابعين،
  *   وتُنجز مباشرة بلا مراجعة، ويحذفها منشئها. الفرعية من خاصة تكون خاصة.
+ * - خطط العمل (docs/11، Plans.js): مهمة الخطة تحمل planId ومحورها ومنفّذيها، ويراها أعضاء الخطة ويديرها مديرها.
  */
 var TSK_SCHEMA = {
   Tasks: [
@@ -19,8 +20,17 @@ var TSK_SCHEMA = {
     ['assigneeId', 'text'], ['watchers', 'json'], ['dueDate', 'date'], ['startDate', 'date'], ['completedAt', 'ts'],
     ['projectId', 'text'], ['linkedType', 'text'], ['linkedId', 'text'], ['parentId', 'text'], ['recurrence', 'json'],
     ['nextTaskId', 'text'], ['sortOrder', 'num'], ['reviewAt', 'ts'], ['createdBy', 'text'], ['createdAt', 'ts'], ['updatedBy', 'text'], ['updatedAt', 'ts'],
-    ['private', 'bool'], ['wfInstanceId', 'text']
+    ['private', 'bool'], ['wfInstanceId', 'text'], ['planId', 'text'], ['sectionId', 'text'], ['performers', 'json']
   ],
+  Plans: [
+    ['id', 'text'], ['number', 'text'], ['name', 'text'], ['projectId', 'text'], ['description', 'text'], ['startDate', 'date'], ['endDate', 'date'],
+    ['managerId', 'text'], ['memberIds', 'json'], ['review', 'bool'], ['archived', 'bool'],
+    ['createdBy', 'text'], ['createdAt', 'ts'], ['updatedBy', 'text'], ['updatedAt', 'ts']
+  ],
+  PlanSections: [['id', 'text'], ['planId', 'text'], ['name', 'text'], ['sortOrder', 'num']],
+  PlanPeople: [['id', 'text'], ['planId', 'text'], ['name', 'text'], ['phone', 'text'], ['org', 'text'], ['jobTitle', 'text']],
+  PlanTemplates: [['id', 'text'], ['name', 'text'], ['description', 'text'], ['data', 'json'], ['createdBy', 'text'], ['createdAt', 'ts']],
+  PlanSlots: [['id', 'text'], ['planId', 'text'], ['taskId', 'text'], ['week', 'date'], ['state', 'text'], ['updatedBy', 'text'], ['updatedAt', 'ts']],
   TaskChecklist: [['id', 'text'], ['taskId', 'text'], ['text', 'text'], ['done', 'bool'], ['sortOrder', 'num'], ['doneBy', 'text'], ['doneAt', 'ts']],
   TaskComments: [['id', 'text'], ['taskId', 'text'], ['kind', 'text'], ['body', 'text'], ['mentions', 'json'], ['createdBy', 'text'], ['createdAt', 'ts']],
   TaskFiles: [
@@ -60,15 +70,15 @@ var Tasks = {
     var u = ctx.user.id;
     if (t.private) return t.createdBy === u; // الخاصة لمنشئها فقط، حتى عن مدير المهام ومدير النظام
     return Tasks.isMgr_(ctx) || t.assigneeId === u || t.createdBy === u || (t.watchers || []).indexOf(u) >= 0 ||
-      Tasks.team_(ctx).indexOf(t.assigneeId) >= 0;
+      Tasks.team_(ctx).indexOf(t.assigneeId) >= 0 || Plans.seesTask_(ctx, t);
   },
 
   /** يحذف المهمة مدير المهام، ومنشئ المهمة الخاصة */
   canRemove_: function (ctx, t) { return Tasks.isMgr_(ctx) || (!!t.private && t.createdBy === ctx.user.id); },
 
-  /** من أسندها، أو مدير المسؤول، أو مدير المهام: يعدّل ويعتمد ويلغي */
+  /** من أسندها، أو مدير المسؤول، أو مدير المهام، أو مدير خطتها: يعدّل ويعتمد ويلغي */
   canManage_: function (ctx, t) {
-    return Tasks.isMgr_(ctx) || t.createdBy === ctx.user.id || Tasks.team_(ctx).indexOf(t.assigneeId) >= 0;
+    return Tasks.isMgr_(ctx) || t.createdBy === ctx.user.id || Tasks.team_(ctx).indexOf(t.assigneeId) >= 0 || Plans.leadsTask_(ctx, t);
   },
 
   /** المسؤول أو من يدير المهمة: يغيّر الحالة ويعمل على القائمة الفرعية والمرفقات */
@@ -115,7 +125,8 @@ var Tasks = {
     Tasks.rows_('Tasks').forEach(function (t) { if (t.parentId) subs[t.parentId] = (subs[t.parentId] || 0) + 1; });
     return {
       users: indexBy_(Db.view('core', 'Users')), emps: indexBy_(Staff.all_()), tasks: indexBy_(Tasks.rows_('Tasks')),
-      projects: indexBy_(Tasks.projects_()), checks: checks, comments: count('TaskComments'), files: count('TaskFiles'), subs: subs
+      projects: indexBy_(Tasks.projects_()), plans: indexBy_(Tasks.rows_('Plans')), sections: indexBy_(Tasks.rows_('PlanSections')),
+      externals: indexBy_(Tasks.rows_('PlanPeople')), checks: checks, comments: count('TaskComments'), files: count('TaskFiles'), subs: subs
     };
   },
 
@@ -140,6 +151,7 @@ var Tasks = {
   view_: function (t, m, ctx) {
     var today = localDate_(), ch = m.checks[t.id] || { done: 0, total: 0 }, rec = t.recurrence && t.recurrence.freq ? t.recurrence : null;
     var parent = t.parentId && m.tasks[t.parentId], proj = t.projectId && m.projects[t.projectId];
+    var plan = t.planId && m.plans[t.planId], section = t.sectionId && m.sections[t.sectionId];
     return {
       id: t.id, number: t.number, title: t.title, description: t.description || '', status: t.status, statusLabel: TSK.STATUS[t.status] || t.status,
       priority: t.priority || 'normal', priorityLabel: TSK.PRIORITY[t.priority || 'normal'],
@@ -148,8 +160,13 @@ var Tasks = {
       dueDate: t.dueDate || '', startDate: t.startDate || '', completedAt: t.completedAt || '',
       overdue: !!t.dueDate && t.dueDate < today && TSK.OPEN.indexOf(t.status) >= 0,
       projectId: t.projectId || '', projectName: proj ? proj.name : '',
+      planId: t.planId || '', planName: plan ? plan.name : '', sectionId: t.sectionId || '', sectionName: section ? section.name : '',
+      performers: (t.performers || []).map(function (id) {
+        var x = m.externals[id];
+        return { id: id, name: x ? x.name : Tasks.userName_(m, id), external: !!x };
+      }).filter(function (x) { return x.name; }),
       linkedType: t.linkedType || '', linkedTypeLabel: TSK.LINKS[t.linkedType] || '', linkedId: t.linkedId || '', linkedLabel: Tasks.linkLabel_(m, t.linkedType, t.linkedId),
-      private: !!t.private,
+      private: !!t.private, directDone: !!plan && !plan.review,
       parentId: t.parentId || '', parentTitle: parent ? parent.title : '', parentNumber: parent ? parent.number : '',
       recurrence: rec, recurrenceLabel: rec ? TSK.FREQ[rec.freq] || '' : '',
       sortOrder: t.sortOrder || 0, createdBy: t.createdBy, createdByName: Tasks.userName_(m, t.createdBy), createdAt: t.createdAt, updatedAt: t.updatedAt,
@@ -212,7 +229,7 @@ var Tasks = {
       statuses: TSK.ORDER.map(function (k) { return { id: k, label: TSK.STATUS[k] }; }),
       priorities: Object.keys(TSK.PRIORITY).map(function (k) { return { id: k, label: TSK.PRIORITY[k] }; }),
       freqs: Object.keys(TSK.FREQ).map(function (k) { return { id: k, label: TSK.FREQ[k] }; }),
-      links: Tasks.linkOptions_(ctx),
+      links: Tasks.linkOptions_(ctx), plans: Plans.options_(ctx),
       isManager: mgr, hasTeam: team.length > 0, drive: Files.available_(), today: localDate_()
     };
   },
@@ -236,6 +253,7 @@ var Tasks = {
       if (p.status && t.status !== p.status) return false;
       if (p.assigneeId && t.assigneeId !== p.assigneeId) return false;
       if (p.projectId && t.projectId !== p.projectId) return false;
+      if (p.planId && t.planId !== p.planId) return false;
       if (p.linkedType && (t.linkedType !== p.linkedType || t.linkedId !== p.linkedId)) return false;
       if (!p.old && !p.status && TSK.OPEN.indexOf(t.status) < 0 && (t.completedAt || t.updatedAt || '') < since) return false;
       if (q && (t.title + ' ' + (t.description || '') + ' ' + t.number).toLowerCase().indexOf(q) < 0) return false;
@@ -297,9 +315,23 @@ var Tasks = {
       if (parentRow && parentRow.private) priv = true;
       if (priv !== (cur ? !!cur.private : false) && creator !== ctx.user.id) throw appError('المهمة الخاصة يضبطها منشئها فقط.', 'FORBIDDEN');
       rec.private = priv;
-      var assignee = priv ? creator : String(p.assigneeId || (cur ? cur.assigneeId : ctx.user.id));
-      Tasks.assertAssignable_(ctx, assignee, cur ? cur.assigneeId : '');
+      // مهمة الخطة (docs/11): يضيفها مدير الخطة، ومسؤولها من أعضائها. المهمة لا تنتقل إلى خطة بعد إنشائها
+      var planId = cur ? cur.planId || '' : String(p.planId || '');
+      var plan = planId ? (cur ? Plans.find_(planId) : Plans.led_(ctx, planId)) : null;
+      if (plan && !cur && plan.archived) throw appError('الخطة مؤرشفة.');
+      if (plan && priv) throw appError('مهمة الخطة لا تكون خاصة.');
+      var assignee = priv ? creator : String(p.assigneeId || (cur ? cur.assigneeId : plan ? plan.managerId : ctx.user.id));
+      if (!plan) Tasks.assertAssignable_(ctx, assignee, cur ? cur.assigneeId : '');
+      else if (!cur || assignee !== cur.assigneeId) {
+        if (!Plans.isLead_(ctx, plan)) throw appError('يغيّر المسؤول في الخطة مديرها.', 'FORBIDDEN');
+        Plans.assertAssignee_(plan, assignee);
+      }
       rec.assigneeId = assignee;
+      if (plan) {
+        rec.planId = plan.id;
+        rec.sectionId = p.sectionId !== undefined ? Plans.sectionId_(plan, p.sectionId) : (cur ? cur.sectionId || '' : '');
+        rec.performers = p.performers !== undefined ? Plans.performers_(plan, p.performers) : (cur ? cur.performers || [] : []);
+      }
       if (p.projectId) {
         if (!indexBy_(Tasks.projects_())[p.projectId]) throw appError('المشروع غير موجود.');
         rec.projectId = p.projectId;
@@ -378,9 +410,10 @@ var Tasks = {
       var manage = Tasks.canManage_(ctx, t);
       if (to === 'cancelled' && !manage) throw appError('يلغي المهمة من أسندها أو مديرها.', 'FORBIDDEN');
       if (t.status === 'cancelled' && !manage) throw appError('المهمة ملغاة.', 'FORBIDDEN');
-      if (t.status === 'done' && to !== 'done' && !manage) throw appError('المهمة منجزة ومعتمدة. يعيد فتحها من أسندها.', 'FORBIDDEN');
+      var direct = Plans.noReview_(t) && t.assigneeId === ctx.user.id;
+      if (t.status === 'done' && to !== 'done' && !manage && !direct) throw appError('المهمة منجزة ومعتمدة. يعيد فتحها من أسندها.', 'FORBIDDEN');
       var review = false;
-      if (to === 'done' && !manage) { to = 'review'; review = true; }
+      if (to === 'done' && !manage && !direct) { to = 'review'; review = true; }
       // في سلسلة (docs/09): القرار من السلسلة. المعادة يعيد مسؤولها إرسالها بنقلها «منجزة»، ويلغيها من يدير المهمة
       var live = to !== t.status ? Workflow.liveOf_(t.wfInstanceId) : null;
       if (live) {
@@ -445,6 +478,7 @@ var Tasks = {
       number: Db.nextSerial('T', 4), title: t.title, description: t.description, status: 'todo', priority: t.priority,
       assigneeId: t.assigneeId, watchers: t.watchers || [], dueDate: due, startDate: shift !== null ? addDays_(due, -shift) : '',
       completedAt: '', projectId: t.projectId, linkedType: t.linkedType, linkedId: t.linkedId, parentId: t.parentId, private: !!t.private,
+      planId: t.planId || '', sectionId: t.sectionId || '', performers: t.performers || [],
       recurrence: t.recurrence, nextTaskId: '', sortOrder: Date.now(), createdBy: t.createdBy, createdAt: nowIso(), updatedBy: ctx.user.id, updatedAt: nowIso()
     });
     Tasks.rows_('TaskChecklist').filter(function (c) { return c.taskId === t.id; }).forEach(function (c) {
@@ -464,6 +498,7 @@ var Tasks = {
         Tasks.rows_('TaskChecklist').filter(function (c) { return c.taskId === id; }).forEach(function (c) { Db.remove('tasks', 'TaskChecklist', c.id); });
         Tasks.rows_('TaskComments').filter(function (c) { return c.taskId === id; }).forEach(function (c) { Db.remove('tasks', 'TaskComments', c.id); });
         Tasks.rows_('TaskFiles').filter(function (f) { return f.taskId === id; }).forEach(function (f) { Files.trash_(f.driveFileId); Db.remove('tasks', 'TaskFiles', f.id); });
+        Tasks.rows_('PlanSlots').filter(function (s) { return s.taskId === id; }).forEach(function (s) { Db.remove('tasks', 'PlanSlots', s.id); });
         Db.remove('tasks', 'Tasks', id);
       });
       Audit.log(ctx.user, 'tasks', 'task.delete', 'Task', t.id, { number: t.number, title: t.private ? '' : t.title, subtasks: ids.length - 1 });
@@ -708,6 +743,7 @@ var Tasks = {
 
   /** الإشعارات (Notify): من يُبلَّغ بكل حدث. المراجعة نفسها تصل عبر صندوق الموافقات */
   notify_: function (ev) {
+    if (ev.action.indexOf('plan.') === 0) return Plans.notify_(ev);
     var t = Db.get('tasks', 'Tasks', ev.id), d = ev.details || {}, a = ev.actor.fullName, out = [];
     if (!t) return out;
     var link = '/tasks/' + t.id, detail = t.number + ' · ' + t.title;
@@ -736,8 +772,8 @@ var Tasks = {
   approvers_: function (id) {
     var t = Db.get('tasks', 'Tasks', id);
     if (!t) return [];
-    var emp = Staff.byUser_(t.assigneeId);
-    return [t.createdBy].concat(Notify.usersWithRole_('tasks', ['manager'])).concat(emp ? Notify.managerChainUsers_(emp.id) : []);
+    var emp = Staff.byUser_(t.assigneeId), plan = Plans.of_(t);
+    return [t.createdBy].concat(plan ? [plan.managerId] : []).concat(Notify.usersWithRole_('tasks', ['manager'])).concat(emp ? Notify.managerChainUsers_(emp.id) : []);
   },
 
   routes_: function () {

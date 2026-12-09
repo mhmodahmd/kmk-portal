@@ -60,7 +60,9 @@ export default function TaskDetailPage() {
   // الجديدة وقيد العمل: المسؤول ومن يديرها · المراجعة والمنجزة والملغاة: من يديرها فقط
   // في سلسلة جارية: القرار من صفحة السلسلة (docs/09)
   const inChain = t.status === 'review' && !!t.wf && t.wf.status === 'running';
-  const actions = inChain ? [] : (['todo', 'doing'].includes(t.status) ? can.work : can.manage) ? NEXT[t.status] : [];
+  // خطة بلا «اعتماد الإنجاز»: المسؤول ينجز ويعيد الفتح مباشرة
+  const direct = t.directDone && t.mine;
+  const actions = inChain ? [] : (['todo', 'doing'].includes(t.status) ? can.work : can.manage || (direct && t.status === 'done')) ? NEXT[t.status] : [];
 
   const attach = async (file?: File) => {
     if (!file) return;
@@ -88,7 +90,7 @@ export default function TaskDetailPage() {
           <div className="flex flex-wrap gap-2">
             {actions.map((a) => (
               <Button key={a.to} variant={a.primary ? 'primary' : 'secondary'} loading={status.isPending && status.variables?.status === a.to}
-                onClick={() => status.mutate({ id: t.id, status: a.to })}>{a.to === 'done' && !can.manage ? tr("إنجاز وإرسال للمراجعة") : a.label}</Button>
+                onClick={() => status.mutate({ id: t.id, status: a.to })}>{a.to === 'done' && !can.manage && !direct ? tr("إنجاز وإرسال للمراجعة") : a.label}</Button>
             ))}
             {(can.manage || t.mine) && <Button variant="ghost" icon="edit" onClick={() => setEditing(true)}>{tr("تعديل")}</Button>}
             {can.manage && t.status !== 'cancelled' && t.status !== 'done' && <Button variant="ghost" onClick={() => setCancel(true)}>{tr("إلغاء المهمة")}</Button>}
@@ -104,6 +106,9 @@ export default function TaskDetailPage() {
           { k: tr("أسندها"), v: `${t.createdByName} · ${relativeTime(t.createdAt)}` },
           ...(t.startDate ? [{ k: tr("تاريخ البدء"), v: dmy(t.startDate) }] : []),
           ...(t.projectName ? [{ k: tr("المشروع"), v: t.projectName }] : []),
+          ...(t.planId ? [{ k: tr("خطة العمل"), v: <Link to={'/tasks/plans/' + t.planId} className="text-accent-fg no-underline">{t.planName}</Link> }] : []),
+          ...(t.sectionName ? [{ k: tr("المحور"), v: t.sectionName }] : []),
+          ...(t.performers.length ? [{ k: tr("المنفّذون"), v: t.performers.map((x) => x.name).join('، ') }] : []),
           ...(t.linkedLabel ? [{ k: t.linkedTypeLabel, v: linkTo ? <Link to={linkTo} className="text-accent-fg no-underline">{t.linkedLabel}</Link> : t.linkedLabel }] : []),
           ...(t.completedAt ? [{ k: tr("أُنجزت"), v: formatDateTime(t.completedAt) }] : []),
           ...(t.watchers.length ? [{ k: tr("المتابعون"), v: t.watchers.map((w) => w.name).join('، ') }] : [])
@@ -203,7 +208,7 @@ export default function TaskDetailPage() {
         <TaskDialog open onClose={() => setEditing(false)} onSaved={() => undefined}
           initial={{ id: t.id, title: t.title, description: t.description, assigneeId: t.assigneeId, dueDate: t.dueDate, startDate: t.startDate, priority: t.priority,
             projectId: t.projectId, linkedType: t.linkedType, linkedId: t.linkedId, linkedLabel: t.linkedLabel, watchers: t.watchers.map((w) => w.id), recurrence: t.recurrence?.freq || '',
-            private: t.private, createdBy: t.createdBy }} />
+            private: t.private, createdBy: t.createdBy, planId: t.planId, sectionId: t.sectionId, performers: t.performers.map((x) => x.id) }} />
       )}
       {sub && <TaskDialog open onClose={() => setSub(false)} onSaved={() => undefined} initial={{ parentId: t.id, projectId: t.projectId }} />}
       <ReasonDialog open={cancel} onClose={() => setCancel(false)} title={tr("إلغاء المهمة")} label={tr("سبب الإلغاء")} confirmLabel={tr("إلغاء المهمة")} danger

@@ -24,5 +24,7 @@ import './platforms.test.mjs';
 import './subscribers.test.mjs';
 import './dashboards.test.mjs';
 import './lines.test.mjs';
+import './plans.test.mjs';
+import './plans-import.test.mjs';
 
 await runAll();

@@ -116,7 +116,7 @@ var Router = {
 
 /** مسارات الوحدات. كل وحدة تعلن مساراتها في routes_() */
 function ModuleRoutes_() {
-  return Object.assign({}, Hr.routes_(), Attendance.routes_(), Custody.routes_(), Tasks.routes_(), Crm.routes_(), Correspondence.routes_(), Platforms.routes_(), Subscribers.routes_(), Lines.routes_(), Workflow.routes_());
+  return Object.assign({}, Hr.routes_(), Attendance.routes_(), Custody.routes_(), Tasks.routes_(), Plans.routes_(), Crm.routes_(), Correspondence.routes_(), Platforms.routes_(), Subscribers.routes_(), Lines.routes_(), Workflow.routes_());
 }
 
 /** مخططات ملفات بيانات الوحدات (النواة في Db.js) */

@@ -101,6 +101,7 @@
 | **TaskChecklist** | taskId, text, done, sortOrder, doneBy, doneAt |
 | **TaskComments** | taskId, kind (`comment` أو `event` لسجل النشاط), body, mentions (json: userIds يصبحون متابعين) |
 | **TaskFiles** | taskId, fileName, driveFileId, mimeType, fileSize, uploadedBy (على Drive في «بوابة KMK — الملفات/المهام/YYYY-MM») |
+| **Plans**, **PlanSections**, **PlanPeople**, **PlanSlots**, **PlanTemplates** (0.20.0) | خطط العمل ومحاورها ومنفّذوها الخارجيون وخانات الأسابيع، و`Tasks` تحمل `planId, sectionId, performers`. التفاصيل في [11](11-work-plans.md) |
 
 ## 6ب. المراسلات — `KMK-Correspondence` 🆕 (0.9.7)
 

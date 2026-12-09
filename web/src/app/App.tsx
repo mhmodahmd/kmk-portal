@@ -58,6 +58,8 @@ const MyTasksPage = lazy(() => import('../modules/tasks/TasksPages').then((m) =>
 const TaskListPage = lazy(() => import('../modules/tasks/TasksPages').then((m) => ({ default: m.TaskListPage })));
 const TaskDetailPage = lazy(() => import('../modules/tasks/TaskDetailPage'));
 const TasksOverviewPage = lazy(() => import('../modules/tasks/OverviewPage'));
+const PlansPage = lazy(() => import('../modules/tasks/PlansPage'));
+const PlanPage = lazy(() => import('../modules/tasks/PlanPage'));
 const TaskBrowsePage = lazy(() => import('../modules/tasks/TasksPages').then((m) => ({ default: m.TaskBrowsePage })));
 
 const CrmLayout = lazy(() => import('../modules/crm/CrmPages').then((m) => ({ default: m.CrmLayout })));
@@ -200,11 +202,13 @@ export default function App() {
                 <Route path=":id" element={<CustodyDetailPage />} />
               </Route>
             )}
+            {tasks && <Route path="/tasks/plans/:id" element={<PlanPage />} />}
             {tasks && (
               <Route path="/tasks" element={<TasksLayout />}>
                 <Route index element={<MyTasksPage />} />
                 <Route path="board" element={<Navigate to="/tasks?mode=board" replace />} />
                 <Route path="overview" element={<TasksOverviewPage />} />
+                <Route path="plans" element={<PlansPage />} />
                 <Route path="browse" element={<TaskBrowsePage />} />
                 <Route path="assigned" element={<TaskListPage view="created" />} />
                 <Route path="watching" element={<TaskListPage view="watching" />} />

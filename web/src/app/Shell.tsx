@@ -21,7 +21,7 @@ interface NavItem { to: string; label: string; icon: IconName; module?: string; 
 const GROUPS: { label: string; items: NavItem[] }[] = [
   { label: tr("عام"), items: [{ to: '/', label: tr("الرئيسية"), icon: 'home' }, { to: '/inbox', label: tr("الموافقات"), icon: 'inbox' }] },
   { label: tr("الموظفون"), items: [{ to: '/attendance', label: tr("الحضور والانصراف"), icon: 'clock', module: 'attendance' }, { to: '/hr', label: tr("الموارد البشرية"), icon: 'users', module: 'hr' }] },
-  { label: tr("العمل"), items: [{ to: '/tasks', label: tr("المهام"), icon: 'tasks', module: 'tasks' }, { to: '/crm', label: tr("العملاء"), icon: 'crm', module: 'crm' }, { to: '/correspondence', label: tr("المستندات"), icon: 'mail', module: 'correspondence' }] },
+  { label: tr("العمل"), items: [{ to: '/tasks', label: tr("المهام والخطط"), icon: 'tasks', module: 'tasks' }, { to: '/crm', label: tr("إدارة العملاء"), icon: 'crm', module: 'crm' }, { to: '/correspondence', label: tr("المستندات"), icon: 'mail', module: 'correspondence' }] },
   { label: tr("المالية"), items: [{ to: '/custody', label: tr("العهد والنثريات"), icon: 'wallet', module: 'custody' }, { to: '/lines', label: tr("خطوط الهاتف"), icon: 'phone', module: 'lines' },{ to: '/platforms', label: tr("المنصات"), icon: 'grid', module: 'platforms' }, { to: '/subscribers', label: tr("المشتركون"), icon: 'user', module: 'subscribers' }, { to: '/finance', label: tr("المالية"), icon: 'finance', module: 'finance', soon: true }] },
   { label: tr("النظام"), items: [{ to: '/settings/users', label: tr("المستخدمون والأدوار"), icon: 'shield', superOnly: true }, { to: '/settings/company', label: tr("بيانات الشركة"), icon: 'building', superOnly: true }, { to: '/settings/workflow', label: tr("السلاسل الإجرائية"), icon: 'history', superOnly: true }, { to: '/settings/audit', label: tr("سجل العمليات"), icon: 'history', superOnly: true }, { to: '/settings/crm-import', label: tr("نقل بيانات العملاء"), icon: 'download', superOnly: true }] }
 ];
@@ -86,10 +86,10 @@ function useMobileTabs(): { to: string; label: string; icon: IconName; end?: boo
   const candidates: ({ to: string; label: string; icon: IconName; end?: boolean } | null)[] = [
     { to: '/', label: tr("الرئيسية"), icon: 'home', end: true },
     has('attendance') ? { to: '/attendance', label: IS_EN ? 'Attendance' : 'الحضور', icon: 'clock', end: true } : null,
-    has('tasks') ? { to: '/tasks', label: tr("المهام"), icon: 'tasks' } : null,
+    has('tasks') ? { to: '/tasks', label: tr("المهام والخطط"), icon: 'tasks' } : null,
     { to: '/inbox', label: tr("الموافقات"), icon: 'inbox' },
     has('custody') ? { to: '/custody', label: tr("العهدة"), icon: 'wallet' } : null,
-    has('crm') ? { to: '/crm', label: tr("العملاء"), icon: 'crm' } : null,
+    has('crm') ? { to: '/crm', label: tr("إدارة العملاء"), icon: 'crm' } : null,
     { to: '/profile', label: tr("ملفي"), icon: 'user' }
   ];
   return candidates.filter((x): x is NonNullable<typeof x> => !!x).slice(0, 4);

@@ -8,10 +8,14 @@ import { Button } from '../../ui/Button';
 import { TextInput } from '../../ui/Field';
 import { Dialog } from '../../ui/Overlay';
 import { Icon } from '../../ui/Icon';
+import { RequestSteps } from '../../ui/Timeline';
 import { BalanceBar, Money, StatusBadge, dateLabel, kwd, toInput, useCustodyRole } from './shared';
 import type { CusHome, CustodyView } from './types';
 
 /** صاحب العهدة: عهدته الحالية، وطلب عهدة جديدة، وعهده السابقة */
+/** طلب لم يُحسم: عند المحاسب أو في السلسلة أو معاد للتعديل، فلا يُعرض زر طلب جديد */
+const OPEN_REQUEST: string[] = ['pending', 'in_chain', 'returned', 'accountant', 'signing'];
+
 export default function MyCustodyPage() {
   const home = useApi<CusHome>('cus.home');
   const list = useApi<CustodyView[]>('cus.list', {});
@@ -42,10 +46,15 @@ export default function MyCustodyPage() {
       ) : (
         <Card className="flex flex-col gap-3">
           <CardHeader title={tr("لا توجد لديك عهدة مفتوحة")} />
-          {r?.status === 'pending' ? (
-            <div className="flex flex-wrap items-center gap-3 px-5 pb-5">
-              <Badge tone="warn">{r.statusLabel}</Badge>
-              <span>{tr("طلبت عهدة بمبلغ {0} {1}", kwd(r.amount), relativeTime(r.createdAt))}</span>
+          {r && OPEN_REQUEST.includes(r.status) ? (
+            <div className="flex flex-col gap-2 px-5 pb-5">
+              <div className="flex flex-wrap items-center gap-3">
+                <Badge tone={r.status === 'returned' ? 'warn' : r.status === 'in_chain' ? 'info' : 'warn'}>{r.statusLabel}</Badge>
+                <span>{tr("طلبت عهدة بمبلغ {0} {1}", kwd(r.amount), relativeTime(r.createdAt))}</span>
+                <Link to="/custody/requests" className="ms-auto font-semibold text-accent-fg no-underline">{tr("متابعة الطلب")}</Link>
+              </div>
+              {r.wf && <RequestSteps wf={r.wf} />}
+              {r.status === 'returned' && r.rejectReason && <div className="rounded-lg bg-warn-bg px-3 py-2.5 text-warn">{tr("أُعيد الطلب للتعديل: {0}", r.rejectReason)}</div>}
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-3 px-5 pb-5">

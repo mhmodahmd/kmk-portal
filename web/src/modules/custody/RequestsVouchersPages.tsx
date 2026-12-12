@@ -13,6 +13,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { ACCEPT, filePayload, openFile } from './files';
 import { Icon } from '../../ui/Icon';
+import { useAuth } from '../../app/auth';
 import { Money, OpenCustodyDialog, SignActions, V_TONE, VoucherFormDialog, dateLabel, kwd, useCustodyRole, useLookups } from './shared';
 import type { CusRequest, VoucherView } from './types';
 
@@ -21,6 +22,7 @@ const REQ_TONE = { pending: 'warn', accountant: 'warn', signing: 'info', approve
 /** طلبات العهد الجديدة: الموظف يرى طلباته، والمحاسب يعتمد بفتح العهدة أو يرفض */
 export function CusRequestsPage() {
   const { staff } = useCustodyRole();
+  const { user } = useAuth();
   const q = useApi<CusRequest[]>('cus.request.list', {});
   const [opening, setOpening] = useState<CusRequest | null>(null);
   const [rejecting, setRejecting] = useState<CusRequest | null>(null);
@@ -36,10 +38,10 @@ export function CusRequestsPage() {
           sub={<>{relativeTime(r.createdAt)}{r.reason ? ' · ' + r.reason : ''}{r.rejectReason ? ' · ' + r.rejectReason : ''}</>}
           note={<>{r.custodyId && <Link to={'/custody/' + r.custodyId} className="text-accent-fg no-underline">{r.custodyId}</Link>}{r.wf && <RequestSteps wf={r.wf} />}</>}
           badge={<Badge tone={REQ_TONE[r.status]}>{r.statusLabel}</Badge>}
-          actions={staff && r.status === 'pending' ? <>
+          actions={staff && r.status === 'pending' ? (r.userId && r.userId === user?.id ? <span className="text-[13px] text-muted">{tr("طلبك أنت: يفتحه محاسب آخر")}</span> : <>
             <Button size="sm" variant="primary" icon="check" disabled={!!r.activeCustodyId} onClick={() => setOpening(r)}>{tr("فتح العهدة")}</Button>
             <Button size="sm" variant="danger-outline" icon="x" onClick={() => setRejecting(r)}>{tr("رفض")}</Button>
-          </> : !staff && (r.status === 'pending' || r.status === 'in_chain' || r.status === 'returned') ? <Button size="sm" variant="ghost" loading={cancel.isPending} onClick={() => cancel.mutate({ id: r.id })}>{tr("إلغاء الطلب")}</Button> : null} />
+          </>) : !staff && (r.status === 'pending' || r.status === 'in_chain' || r.status === 'returned') ? <Button size="sm" variant="ghost" loading={cancel.isPending} onClick={() => cancel.mutate({ id: r.id })}>{tr("إلغاء الطلب")}</Button> : null} />
       ))}
       <OpenCustodyDialog open={!!opening} onClose={() => setOpening(null)} preset={opening ? { employeeId: opening.employeeId, amount: opening.amount, requestId: opening.id } : undefined} />
       <ReasonDialog open={!!rejecting} onClose={() => setRejecting(null)} title={tr("رفض طلب العهدة")} label={tr("سبب الرفض")} confirmLabel={tr("رفض")} danger

@@ -208,9 +208,12 @@ test('everywhere: custody — request through a chain, the opening voucher and t
   const r = c.ok('cus.request.create', { amount: '100', reason: 'مشتريات' }, c.T.ahmad);
   eq([r.status, r.wf.stepName, r.wf.assigneeNames], ['in_chain', 'المدير المباشر', ['سارة']]);
   truthy(c.fail('cus.request.create', { amount: '50' }, c.T.ahmad).message.includes('بانتظار'));
+  eq(c.ok('cus.home', {}, c.T.ahmad).myRequest.statusLabel, 'قيد الإجراء في السلسلة', 'the holder sees the request while it is in the chain');
   eq(c.inbox(c.T.huda).filter((x) => x.kind === 'cus.request').length, 0, 'not with the accountant yet');
   c.ok('inbox.decide', { kind: 'wf.step', id: r.wfInstanceId, approve: true }, c.T.sara);
   eq(c.ok('cus.request.list', {}, c.T.ahmad)[0].status, 'pending');
+  eq(c.ok('cus.request.list', {}, c.T.ahmad)[0].statusLabel, 'اعتُمد في السلسلة — بانتظار المحاسب ليفتح العهدة', 'the holder sees that the chain is done and the accountant must open it');
+  eq(c.ok('cus.home', {}, c.T.ahmad).myRequest.userId, c.U.ahmad);
   eq(c.inbox(c.T.huda).filter((x) => x.kind === 'cus.request').length, 1, 'now with the accountant');
 
   // فتح العهدة: سند الصرف في سلسلته (قاعدة «صرف عهدة») بدل رابط المدير
@@ -251,3 +254,66 @@ test('everywhere: custody — request through a chain, the opening voucher and t
   eq(g.custody.status, 'closed');
   eq(c.ok('cus.statement', { id: cu.id }, c.T.huda).signs.manager.name, 'مدير النظام');
 });
+
+test('custody request chain: accountant then manager approval opens the custody straight away', () => {
+  const c = setup();
+  c.ok('users.setRoles', { id: c.U.huda, roles: { attendance: 'hr', hr: 'hr', custody: 'accountant' } }, c.A);
+  c.ok('users.setRoles', { id: c.U.ahmad, roles: { custody: 'holder' } }, c.A);
+  const step = (name, id) => ({ name, kind: 'approve', assignee: { type: 'user', id } });
+  c.ok('settings.update', { company: { name: 'كي ام كي', managerUserId: c.ok('users.list', {}, c.A).users.find((u) => u.isSuperAdmin).id } }, c.A);
+  const both = c.sysTpl('المحاسب ثم المدير', [step('المحاسب', c.U.huda), { name: 'المدير', kind: 'approve', assignee: { type: 'company_manager' } }]);
+  c.ok('wf.binding.save', { requestType: 'cus.request', templateId: both.id }, c.A);
+
+  const r = c.ok('cus.request.create', { amount: '100', reason: 'مشتريات' }, c.T.ahmad);
+  c.ok('inbox.decide', { kind: 'wf.step', id: r.wfInstanceId, approve: true }, c.T.huda);
+  eq(c.ok('cus.home', {}, c.T.ahmad).myCustody, null, 'not before the manager');
+  c.ok('inbox.decide', { kind: 'wf.step', id: r.wfInstanceId, approve: true }, c.A);
+
+  const home = c.ok('cus.home', {}, c.T.ahmad);
+  eq([home.myRequest.status, home.myCustody.stage, home.myCustody.amount], ['approved', 'disbursing', 100000]);
+  const g = c.ok('cus.get', { id: home.myCustody.id }, c.T.huda);
+  eq([g.openVoucherStatus, g.can.approveOpen, g.can.signOpen], ['active', false, false], 'nothing left to approve');
+  const boxes = c.ok('cus.voucher.get', { id: g.custody.openVoucherId }, c.T.huda).signs;
+  eq(boxes.find((x) => x.label === 'المدير').name, 'مدير النظام');
+  eq(c.inbox(c.T.huda).filter((x) => x.kind === 'cus.request').length, 0);
+  c.ok('cus.confirmReceipt', { id: home.myCustody.id }, c.T.ahmad);
+});
+
+test('custody request chain: without an accountant step it still waits for the accountant; with one only, for the manager', () => {
+  const c = setup();
+  c.ok('users.setRoles', { id: c.U.huda, roles: { attendance: 'hr', hr: 'hr', custody: 'accountant' } }, c.A);
+  c.ok('users.setRoles', { id: c.U.ahmad, roles: { custody: 'holder' } }, c.A);
+  const step = (name, id) => ({ name, kind: 'approve', assignee: { type: 'user', id } });
+  const mgr = c.sysTpl('مدير فقط', [step('المدير', c.U.sara)]);
+  c.ok('wf.binding.save', { requestType: 'cus.request', templateId: mgr.id }, c.A);
+  let r = c.ok('cus.request.create', { amount: '100' }, c.T.ahmad);
+  c.ok('inbox.decide', { kind: 'wf.step', id: r.wfInstanceId, approve: true }, c.T.sara);
+  let home = c.ok('cus.home', {}, c.T.ahmad);
+  eq([home.myRequest.status, home.myCustody], ['pending', null], 'no accountant approved yet');
+  c.ok('cus.request.cancel', { id: r.id }, c.T.ahmad);
+
+  const acc = c.sysTpl('محاسب فقط', [step('المحاسب', c.U.huda)]);
+  c.ok('wf.binding.save', { requestType: 'cus.request', templateId: acc.id }, c.A);
+  r = c.ok('cus.request.create', { amount: '80' }, c.T.ahmad);
+  c.ok('inbox.decide', { kind: 'wf.step', id: r.wfInstanceId, approve: true }, c.T.huda);
+  home = c.ok('cus.home', {}, c.T.ahmad);
+  eq([home.myCustody.stage, home.myRequest.status], ['awaiting_signature', 'signing'], 'opened, the manager still signs');
+});
+
+test('custody request chain: the company accountant from settings still approves the voucher when the chain did not include them', () => {
+  const c = setup();
+  for (const u of ['huda', 'sara']) c.ok('users.setRoles', { id: c.U[u], roles: { attendance: 'hr', hr: 'hr', custody: 'accountant' } }, c.A);
+  c.ok('users.setRoles', { id: c.U.ahmad, roles: { custody: 'holder' } }, c.A);
+  const st = c.ok('cus.settings.get', {}, c.A).settings;
+  c.ok('cus.settings.save', { ...st, defaultAmount: '100', companyAccountantId: c.U.sara }, c.A);
+  const admin = c.ok('users.list', {}, c.A).users.find((u) => u.isSuperAdmin).id;
+  c.ok('settings.update', { company: { name: 'كي ام كي', managerUserId: admin } }, c.A);
+  const both = c.sysTpl('المحاسب ثم المدير', [{ name: 'المحاسب', kind: 'approve', assignee: { type: 'user', id: c.U.huda } }, { name: 'المدير', kind: 'approve', assignee: { type: 'company_manager' } }]);
+  c.ok('wf.binding.save', { requestType: 'cus.request', templateId: both.id }, c.A);
+  const r = c.ok('cus.request.create', { amount: '40' }, c.T.ahmad);
+  c.ok('inbox.decide', { kind: 'wf.step', id: r.wfInstanceId, approve: true }, c.T.huda);
+  c.ok('inbox.decide', { kind: 'wf.step', id: r.wfInstanceId, approve: true }, c.A);
+  const home = c.ok('cus.home', {}, c.T.ahmad);
+  eq([home.myCustody.stage, home.myRequest.statusLabel], ['awaiting_signature', 'بانتظار اعتماد محاسب الشركة']);
+});
+

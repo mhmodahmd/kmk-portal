@@ -2784,7 +2784,7 @@ const EN: Record<string, string> = {
   // المنصات والمشتركون
   "ينتهي خلال 7 أيام": "Ends within 7 days",
   "لا عمليات جديدة، وحُدّثت بيانات تواصل {0} مشتركاً": "No new payments; contact details updated for {0} subscribers",
-  "تُحدَّث بيانات تواصل {0} مشتركاً في «المشتركون» (مشفّرة).": "Contact details for {0} subscribers will be updated in Subscribers (encrypted).",
+  "تُحدَّث بيانات تواصل {0} مشتركاً في «المشتركون» (مشفّرة)، منهم {1} بجوال.": "Contact details of {0} subscribers will be updated in “Subscribers” (encrypted), {1} of them with a phone number.",
   // ───────── المشتركون: المتابعة والتواصل (0.12.0) ─────────
   "لم يُتواصل معه": "Not contacted",
   "بعد {0}": "In {0}",

@@ -60,7 +60,7 @@ export interface ImportPreview {
   packages: { packageId: string; name: string; kind: PackageKind; count: number; amount: number; people: number }[];
   fee: number;
   /** عدد المشتركين الذين تُمرَّر بيانات تواصلهم لوحدة المتابعة (0 إن لم تكن مفعّلة) */
-  contacts: number;
+  contacts: number; contactsWithMobile: number;
   packageOptions: { id: string; name: string; kind: PackageKind }[];
 }
 

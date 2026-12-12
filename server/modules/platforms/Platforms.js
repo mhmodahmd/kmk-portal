@@ -178,13 +178,27 @@ var Platforms = {
     if (!s) { s = randomToken_(); props.setProperty('PLT_BUYER_SECRET', s); }
     return s;
   },
-  buyerKey_: function (mobile, email, secret) {
+  /** خلية جوال؟ البوابة تكتبه «+965/50000001»، وقد يأتي بمسافات أو شرطات أو أقواس أو أرقام عربية */
+  isMobile_: function (v) {
+    var s = normalizeDigits(v), n = s.replace(/\D/g, '').length;
+    return /^[+\d\s().\/-]+$/.test(s) && n >= 7 && n <= 16;
+  },
+
+  /** «+965/50000001» ← «+96550000001»: رمز الدولة قبل الشرطة المائلة، ويُحذف صفر البداية من الرقم المحلي. غيرها كما هو */
+  mobile_: function (v) {
+    var m = /^\D*(\d{1,4})\s*\/([\s\S]*)$/.exec(normalizeDigits(v || ''));
+    var local = m ? m[2].replace(/\D/g, '').replace(/^0+/, '') : '';
+    return local ? '+' + m[1] + local : String(v || '').trim();
+  },
+
+  /** رمزا المشتري من جواله وبريده: { mobile, email } ('' لما لا يوجد) */
+  buyerKeys_: function (mobile, email, secret) {
     var d = normalizeDigits(mobile || '').replace(/\D/g, '');
     if (d.indexOf('00') === 0) d = d.slice(2);
     if (d.length > 8 && d.indexOf('965') === 0) d = d.slice(3);
     var e = String(email || '').trim().toLowerCase();
-    var id = d.length >= 7 ? 'm:' + d : (e.indexOf('@') > 0 ? 'e:' + e : '');
-    return id ? hmacHex_(id, secret).slice(0, 24) : '';
+    var key = function (id) { return hmacHex_(id, secret).slice(0, 24); };
+    return { mobile: d.length >= 7 ? key('m:' + d) : '', email: e.indexOf('@') > 0 ? key('e:' + e) : '' };
   },
 
   countryLabel_: function (c) {
@@ -235,7 +249,7 @@ var Platforms = {
     cols.method = best(/^(knet|apple ?pay|apple|card|visa|mastercard|mada|credit card)$/i, 0, null, 0.3);
     cols.charge = best(/^chg_/);
     var personalTo = cols.type > 0 ? cols.type : width;
-    cols.mobile = best(/^\+?[\d\s-]{7,16}$/, cols.id + 1, personalTo, 0.02);
+    cols.mobile = best({ test: Platforms.isMobile_ }, cols.id + 1, personalTo, 0.02);
     cols.email = best(/@/, cols.id + 1, personalTo, 0.02);
     cols.name = cols.id >= 0 && cols.id + 1 < personalTo && cols.id + 1 !== cols.mobile && cols.id + 1 !== cols.email ? cols.id + 1 : -1;
     cols.country = cols.type > 0 && cols.type - 1 !== cols.email && cols.type - 1 !== cols.mobile ? cols.type - 1 : -1;
@@ -297,8 +311,17 @@ var Platforms = {
     var pk = Platforms.packageIndex_(platform.id), pkById = indexBy_(Platforms.rows_('Packages'));
     map = map || {};
     var have = {};
-    Platforms.rows_('Sales').forEach(function (s) { have[s.gatewayId] = s; });
+    var known = {};
+    Platforms.rows_('Sales').forEach(function (s) { have[s.gatewayId] = s; if (s.platformId === platform.id && s.buyerKey) known[s.buyerKey] = true; });
     var fees = Platforms.fees_(), secret = Platforms.secret_();
+    // هوية المشتري: الرمز المعروف من عملياته السابقة (بالبريد ثم بالجوال)، وللجديد بريده ثم جواله.
+    // البريد أولاً لأن كل ما استُورد قبل 0.20.1 عُرف به، وتغييره يقطع تاريخ المشترك
+    var buyerOf = function (r) {
+      var k = Platforms.buyerKeys_(cols.mobile >= 0 ? r[cols.mobile] : '', cols.email >= 0 ? r[cols.email] : '', secret);
+      var id = (known[k.email] && k.email) || (known[k.mobile] && k.mobile) || k.email || k.mobile;
+      if (id) known[id] = true;
+      return id;
+    };
     var seen = {}, items = [], unmatched = {}, months = {}, contacts = [];
     var stats = { rows: 0, accepted: 0, duplicates: 0, notCaptured: 0, test: 0, invalid: 0, amount: 0 };
     rows.forEach(function (r) {
@@ -310,7 +333,8 @@ var Platforms = {
       var pn = r[cols.pkg] || '', pp = pk[pn] || (map[pn] && pkById[map[pn]]);
       var isSub = have[gid] ? have[gid].kind === 'subscription' : !!(pp && pp.platformId === platform.id && pp.kind === 'subscription');
       if (isSub && !seen[gid]) {
-        var mob = cols.mobile >= 0 ? r[cols.mobile] : '', mail = cols.email >= 0 ? r[cols.email] : '', bk = Platforms.buyerKey_(mob, mail, secret);
+        // المستوردة من قبل: مشتريها هو المحفوظ مع العملية نفسها، فإعادة رفع الملف تكمل بياناته هو
+        var mob = cols.mobile >= 0 ? Platforms.mobile_(r[cols.mobile]) : '', mail = cols.email >= 0 ? r[cols.email] : '', bk = have[gid] ? have[gid].buyerKey : buyerOf(r);
         if (bk) contacts.push({ buyerKey: bk, name: cols.name >= 0 ? r[cols.name] : '', mobile: mob, email: mail, country: cols.country >= 0 ? r[cols.country] : '' });
       }
       if (seen[gid] || have[gid]) { stats.duplicates++; return; }
@@ -330,7 +354,7 @@ var Platforms = {
       if (!(amount > 0) || !paidAt) { stats.invalid++; return; }
       var day = paidAt.slice(0, 10), month = paidAt.slice(0, 7), method = Platforms.methodOf_(cols.method >= 0 ? r[cols.method] : '');
       var fee = Platforms.feeOf_(fees, method, amount);
-      var buyer = p.kind === 'gift' ? '' : Platforms.buyerKey_(cols.mobile >= 0 ? r[cols.mobile] : '', cols.email >= 0 ? r[cols.email] : '', secret);
+      var buyer = p.kind === 'gift' ? '' : buyerOf(r);
       items.push({
         gatewayId: gid, chargeRef: cols.charge >= 0 ? r[cols.charge] : '', platformId: platform.id, packageId: p.id, kind: p.kind,
         method: method, channel: Platforms.channelOf_(cols.channel >= 0 ? r[cols.channel] : ''), paidAt: paidAt, month: month,
@@ -364,6 +388,7 @@ var Platforms = {
       packages: Object.keys(byPkg).map(function (k) { return byPkg[k]; }).sort(function (x, y) { return y.amount - x.amount; }),
       fee: a.items.reduce(function (s, x) { return s + x.fee; }, 0),
       contacts: Platforms.contactHooks_().length ? Object.keys(a.contacts.reduce(function (o, c) { o[c.buyerKey] = 1; return o; }, {})).length : 0,
+      contactsWithMobile: Platforms.contactHooks_().length ? Object.keys(a.contacts.reduce(function (o, c) { if (c.mobile) o[c.buyerKey] = 1; return o; }, {})).length : 0,
       packageOptions: Platforms.rows_('Packages').filter(function (p) { return p.platformId === platform.id && p.active; }).sort(Platforms.sortOrder_)
         .map(function (p) { return { id: p.id, name: p.name, kind: p.kind }; })
     };

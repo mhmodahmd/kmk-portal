@@ -140,7 +140,7 @@ function ImportDialog({ onClose, platforms }: { onClose: () => void; platforms: 
             <p className="m-0 text-[13px]">{tr("المبلغ: {0} · العمولة التقديرية: {1}", kwd(preview.stats.amount), kwd(preview.fee))} · {preview.months.map((m) => (
               <span key={m.month} className="ms-1">{monthLabel(m.month)} <span className="num">({m.count})</span>{m.status === 'approved' && <Badge tone="bad">{tr("معتمد ومقفل")}</Badge>}</span>
             ))}</p>
-            {preview.contacts > 0 && <p className="m-0 text-[13px] text-muted">{tr("تُحدَّث بيانات تواصل {0} مشتركاً في «المشتركون» (مشفّرة).", preview.contacts)}</p>}
+            {preview.contacts > 0 && <p className="m-0 text-[13px] text-muted">{tr("تُحدَّث بيانات تواصل {0} مشتركاً في «المشتركون» (مشفّرة)، منهم {1} بجوال.", preview.contacts, preview.contactsWithMobile)}</p>}
             {preview.packages.length > 0 && (
               <table className="w-full border-collapse text-right text-[13px]">
                 <thead><tr className="text-muted [&>th]:py-1.5 [&>th]:font-semibold"><th>{tr("الباقة")}</th><th>{tr("العمليات")}</th><th>{tr("المبلغ")}</th></tr></thead>

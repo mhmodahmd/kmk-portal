@@ -115,7 +115,12 @@ var Subscribers = {
     if (!contacts || !contacts.length) return 0;
     var key = Subscribers.key_(), existing = {}, latest = {};
     Db.all('subscribers', 'Subscribers').forEach(function (s) { if (s.platformId === platform.id) existing[s.buyerKey] = s; });
-    contacts.forEach(function (c) { if (c.buyerKey) latest[c.buyerKey] = c; });
+    // آخر قيمة غير فارغة لكل حقل: عملية بلا جوال لا تُسقط جواله من عملية أخرى في الملف نفسه
+    contacts.forEach(function (c) {
+      if (!c.buyerKey) return;
+      var t = latest[c.buyerKey] = latest[c.buyerKey] || { buyerKey: c.buyerKey };
+      ['name', 'mobile', 'email', 'country'].forEach(function (f) { if (c[f]) t[f] = c[f]; });
+    });
     var inserts = [], updates = {}, now = nowIso();
     Object.keys(latest).forEach(function (k) {
       var c = latest[k], cur = existing[k];

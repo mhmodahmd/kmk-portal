@@ -261,3 +261,37 @@ test('subscribers templates: defaults once, managers edit them, preview with sam
   const log = c.ok('audit.list', { module: 'subscribers' }, c.A).rows;
   truthy(log.some((x) => x.action === 'template.create') && log.some((x) => x.action === 'template.update') && log.some((x) => x.action === 'template.remove'));
 });
+
+test('subscribers: the gateway writes phones as «+965/50000001» — re-uploading the file fills the phone of the same subscriber', () => {
+  const c = setup();
+  const rows = (withPhones) => {
+    const m = (v) => (withPhones ? v : '');
+    return [HEAD,
+      row(301, 'خالد', m('+965/50000011'), 'khaled@example.com', 'برونزي', 6, '2026-10-20'),
+      row(302, 'منى', m('+966/0512345678'), 'mona@example.com', 'برونزي', 6, '2026-10-21'),
+      row(303, 'نورة', m('+965/٥٠٠٠٠٠١٣'), 'noura@example.com', 'فضي', 15, '2026-10-22'),
+      // أخوان بالجوال نفسه وبريدين: مشتركان
+      row(304, 'سعد', m('++965/50000014'), 'saad1@example.com', 'برونزي', 6, '2026-10-23'),
+      row(305, 'فهد', m('+965/50000014'), 'fahad@example.com', 'برونزي', 6, '2026-10-24')];
+  };
+  // كما استُورد قبل الإصلاح: بلا جوال، والهوية بالبريد، والشهر معتمد ومقفل
+  c.ok('plt.import.commit', { platform: 'saad', rows: rows(false) }, c.T.sara);
+  c.ok('plt.month.approve', { platform: 'saad', month: '2026-10' }, c.T.huda);
+  const before = c.ok('sub.list', {}, c.T.sara);
+  eq([before.length, before.filter((x) => x.hasMobile).length], [5, 0]);
+
+  const pv = c.ok('plt.import.preview', { platform: 'saad', rows: rows(true) }, c.T.sara);
+  eq([pv.stats.accepted, pv.stats.duplicates, pv.contacts, pv.contactsWithMobile], [0, 5, 5, 5]);
+  c.ok('plt.import.commit', { platform: 'saad', rows: rows(true) }, c.T.sara);
+  const after = c.ok('sub.list', {}, c.T.sara);
+  eq(after.map((x) => x.ref).sort(), before.map((x) => x.ref).sort(), 'the same subscribers, no new ones');
+  eq(after.filter((x) => x.hasMobile).length, 5);
+  const phone = (name) => c.ok('sub.reveal', { ref: ref(after, name) }, c.T.sara).mobile;
+  eq(['خالد', 'منى', 'نورة', 'سعد'].map(phone), ['+96550000011', '+966512345678', '+96550000013', '+96550000014']);
+  eq(c.srv.Db.view('subscribers', 'Subscribers').length, 5);
+
+  // التجديد بالجوال والبريد معاً يبقى على المشترك نفسه
+  c.ok('plt.import.commit', { platform: 'saad', rows: [HEAD, row(401, 'خالد', '+965/50000011', 'khaled@example.com', 'برونزي', 6, '2026-11-10')] }, c.T.sara);
+  const k = c.ok('sub.list', {}, c.T.sara).filter((x) => x.name === 'خالد');
+  eq([k.length, k[0].purchases], [1, 2]);
+});

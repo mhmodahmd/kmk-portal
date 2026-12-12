@@ -28,6 +28,7 @@ export function CusRequestsPage() {
   const [rejecting, setRejecting] = useState<CusRequest | null>(null);
   const reject = useAction('cus.request.reject', { invalidate: ['cus.request.list', 'cus.home'], success: tr("رُفض الطلب"), silentError: true });
   const cancel = useAction('cus.request.cancel', { invalidate: ['cus.request.list', 'cus.home'], success: tr("أُلغي الطلب") });
+  const openApproved = useAction<{ id: string }>('cus.request.openApproved', { invalidate: ['cus.request.list', 'cus.home', 'cus.list'], success: tr("فُتحت العهدة") });
   if (q.isError) return <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />;
   if (!q.data) return <Loader />;
   return (
@@ -38,7 +39,12 @@ export function CusRequestsPage() {
           sub={<>{relativeTime(r.createdAt)}{r.reason ? ' · ' + r.reason : ''}{r.rejectReason ? ' · ' + r.rejectReason : ''}</>}
           note={<>{r.custodyId && <Link to={'/custody/' + r.custodyId} className="text-accent-fg no-underline">{r.custodyId}</Link>}{r.wf && <RequestSteps wf={r.wf} />}</>}
           badge={<Badge tone={REQ_TONE[r.status]}>{r.statusLabel}</Badge>}
-          actions={staff && r.status === 'pending' ? (r.userId && r.userId === user?.id ? <span className="text-[13px] text-muted">{tr("طلبك أنت: يفتحه محاسب آخر")}</span> : <>
+          actions={r.status === 'pending' && r.wfInstanceId ? <>
+            {/* اعتمدته السلسلة: يُفتح بما اعتُمد فيها، ولو كان طلب الضاغط نفسه */}
+            <Button size="sm" variant="primary" icon="check" disabled={!!r.activeCustodyId} loading={openApproved.isPending} onClick={() => openApproved.mutate({ id: r.id })}>{tr("فتح العهدة باعتماد السلسلة")}</Button>
+            {staff && r.userId !== user?.id && <Button size="sm" variant="ghost" disabled={!!r.activeCustodyId} onClick={() => setOpening(r)}>{tr("فتح يدوي")}</Button>}
+            {staff && r.userId !== user?.id && <Button size="sm" variant="danger-outline" icon="x" onClick={() => setRejecting(r)}>{tr("رفض")}</Button>}
+          </> : staff && r.status === 'pending' ? (r.userId && r.userId === user?.id ? <span className="text-[13px] text-muted">{tr("طلبك أنت: يفتحه محاسب آخر")}</span> : <>
             <Button size="sm" variant="primary" icon="check" disabled={!!r.activeCustodyId} onClick={() => setOpening(r)}>{tr("فتح العهدة")}</Button>
             <Button size="sm" variant="danger-outline" icon="x" onClick={() => setRejecting(r)}>{tr("رفض")}</Button>
           </>) : !staff && (r.status === 'pending' || r.status === 'in_chain' || r.status === 'returned') ? <Button size="sm" variant="ghost" loading={cancel.isPending} onClick={() => cancel.mutate({ id: r.id })}>{tr("إلغاء الطلب")}</Button> : null} />

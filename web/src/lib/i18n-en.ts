@@ -2451,6 +2451,13 @@ const EN: Record<string, string> = {
   "بانتظار اعتماد محاسب الشركة": "Awaiting the company accountant's approval",
   "اعتُمد في السلسلة — بانتظار المحاسب ليفتح العهدة": "Approved in the chain — waiting for the accountant to open the custody",
   "متابعة الطلب": "Follow the request",
+  "طلبات لم تُفتح": "Requests not yet opened",
+  "بانتظار {0}": "Waiting for {0}",
+  "بانتظار اعتماد المحاسب على سند الصرف": "Awaiting the accountant's approval of the payment voucher",
+  "فُتحت العهدة": "Custody opened",
+  "فتح العهدة باعتماد السلسلة": "Open from the chain approval",
+  "فتح يدوي": "Open manually",
+  "لم يُعتمد هذا الطلب في سلسلة.": "This request was not approved in a chain.",
   "أُعيد الطلب للتعديل: {0}": "The request was returned for changes: {0}",
   "طلبك أنت: يفتحه محاسب آخر": "Your own request: another accountant opens it",
   "محاسب الشركة يجب أن يكون مستخدماً مفعّلاً له دور محاسب في العهد.": "The company accountant must be an active user with the custody accountant role.",
@@ -3520,6 +3527,8 @@ const EN: Record<string, string> = {
  * الترتيب مهم: الأخص قبل الأعم.
  */
 export const EN_PATTERNS: Record<string, string> = {
+  "لدى {0} عهدة {1} ({2}). يجب إقفالها أولاً.": "{0} has a custody that is {1} ({2}). It must be closed first.",
+  "لم يعتمد في السلسلة محاسبٌ غير صاحب الطلب. المعتمدون: {0}. امنح المعتمد دور «محاسب» في العهد ثم أعد المحاولة، أو يفتحها محاسب آخر.": "No accountant other than the requester approved in the chain. Approvers: {0}. Give the approver the “accountant” role in custody and try again, or another accountant opens it.",
   "طلب عهدة · {0}": "Custody request · {0}",
   "اعتُمد في السلسلة «{0}»": "Approved in the chain “{0}”",
   "إقفال العهدة {0}": "Close of custody {0}",

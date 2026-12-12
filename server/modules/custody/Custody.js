@@ -180,6 +180,13 @@ var Custody = {
     return CUS.STATUS[c.status] || c.status;
   },
 
+  /** عهدة فُتحت وسند صرفها لم يعتمده محاسب الشركة بعد */
+  awaitingAccountant_: function (c) {
+    if (c.status !== 'open' || Custody.stage_(c) !== 'awaiting_signature' || !c.openVoucherId) return false;
+    var v = Db.get('custody', 'Vouchers', c.openVoucherId);
+    return !!v && v.status === 'requested';
+  },
+
   view_: function (c, m) {
     var cfg = Custody.settings_();
     var available = c.amount + c.carriedBalance + c.totalReceipts;
@@ -190,7 +197,7 @@ var Custody = {
       amount: c.amount, carriedBalance: c.carriedBalance, totalReceipts: c.totalReceipts, totalSpent: c.totalSpent,
       remaining: c.remaining, available: available, percent: percent,
       alert: c.status === 'open' && percent >= cfg.alertPercent, overspent: c.remaining < 0, alertPercent: cfg.alertPercent,
-      openDate: c.openDate, status: c.status, statusLabel: Custody.stageLabel_(c),
+      openDate: c.openDate, status: c.status, statusLabel: Custody.awaitingAccountant_(c) ? 'بانتظار اعتماد المحاسب على سند الصرف' : Custody.stageLabel_(c),
       closeRequestDate: c.closeRequestDate, closeNote: c.closeNote, reviewedByName: Custody.userName_(m, c.reviewedBy),
       reviewDate: c.reviewDate, rejectReason: c.rejectReason, settlementMethod: c.settlementMethod,
       settlementLabel: CUS.SETTLEMENT[c.settlementMethod] || '', settlementVoucherId: c.settlementVoucherId, notes: c.notes,
@@ -525,18 +532,33 @@ var Custody = {
     });
   },
 
+  /** هل يفتح اعتمادُ السلسلة العهدة؟ يعيد المعتمدين والمحاسب منهم، أو why بالسبب */
+  chainPlan_: function (request, inst) {
+    var emp = Staff.get_(request.employeeId);
+    if (!emp || emp.status === 'terminated') return { why: 'انتهت خدمة هذا الموظف.' };
+    var active = Custody.activeOf_(emp.id);
+    if (active) return { why: 'لدى ' + emp.fullName + ' عهدة ' + Custody.stageLabel_(active) + ' (' + active.id + '). يجب إقفالها أولاً.' };
+    var all = Workflow.approversFor_(inst.id);
+    var list = all.filter(function (a) { return a.userId !== emp.userId && a.by !== emp.userId; });
+    var ca = Custody.companyAccountant_();
+    var acc = list.filter(function (a) { return a.userId === ca; })[0] ||
+      list.filter(function (a) { return Permissions.rolesOf(a.userId).custody === 'accountant'; })[0];
+    if (!acc) {
+      var m = Custody.maps_();
+      var names = all.map(function (a) { return Custody.userName_(m, a.userId); }).join('، ') || '—';
+      return { why: 'لم يعتمد في السلسلة محاسبٌ غير صاحب الطلب. المعتمدون: ' + names + '. امنح المعتمد دور «محاسب» في العهد ثم أعد المحاولة، أو يفتحها محاسب آخر.' };
+    }
+    return { emp: emp, list: list, acc: acc, companyAccountant: ca };
+  },
+
   /**
    * اعتماد سلسلة طلب العهدة يفتحها مباشرة إن اعتمد فيها محاسب (غير صاحب الطلب). وباعتماد غيره معه (المدير)
    * يُعدّ سند الصرف موقّعاً وتصير «جاري الصرف». خلاف ذلك يبقى الطلب عند المحاسب كما كان.
    */
   openFromChain_: function (ctx, request, inst) {
-    var emp = Staff.get_(request.employeeId);
-    if (!emp || emp.status === 'terminated' || Custody.activeOf_(emp.id)) return null;
-    var list = Workflow.approversFor_(inst.id).filter(function (a) { return a.userId !== emp.userId && a.by !== emp.userId; });
-    var ca = Custody.companyAccountant_();
-    var acc = list.filter(function (a) { return a.userId === ca; })[0] ||
-      list.filter(function (a) { return Permissions.rolesOf(a.userId).custody === 'accountant'; })[0];
-    if (!acc) return null;
+    var plan = Custody.chainPlan_(request, inst);
+    if (plan.why) return null; // يبقى عند المحاسب، وسبب ذلك يظهر من زر «فتح باعتماد السلسلة»
+    var emp = plan.emp, list = plan.list, acc = plan.acc, ca = plan.companyAccountant;
     var others = list.filter(function (a) { return a.by !== acc.by; });
     var res = Custody.openFor_(ctx, emp, {
       target: request.amount, carryMode: 'add', openDate: localDate_(), method: 'cash', chequeNo: '', notes: '',
@@ -1303,6 +1325,7 @@ var Custody = {
       'cus.request.list': { perm: any, fn: Requests.list },
       'cus.request.reject': { perm: acc, fn: Requests.reject },
       'cus.request.cancel': { perm: any, fn: Requests.cancel },
+      'cus.request.openApproved': { perm: any, fn: Requests.openApproved },
       'cus.voucher.list': { perm: any, fn: Vouchers.list },
       'cus.voucher.get': { perm: any, fn: Vouchers.get },
       'cus.voucher.create': { perm: acc, fn: Vouchers.createManual },
@@ -1388,6 +1411,25 @@ var Requests = {
     var u = Db.update('custody', 'Requests', r.id, { status: 'rejected', rejectReason: reason, handledBy: ctx.user.id, handledAt: nowIso() });
     Audit.log(ctx.user, 'custody', 'request.reject', 'Request', r.id, { reason: reason });
     return Requests.view_(u, Custody.maps_());
+  },
+
+  /**
+   * طلب اعتمدته سلسلته ولم تُفتح عهدته (اعتُمد قبل الفتح التلقائي، أو زال المانع). يفتحها بما اعتُمد في السلسلة،
+   * فيضغطه المحاسب أو صاحب الطلب نفسه: لا قرار جديد فيه.
+   */
+  openApproved: function (ctx, p) {
+    var res = withLock(function () {
+      var r = Db.getOrThrow('custody', 'Requests', p && p.id, 'الطلب');
+      var me = Custody.me_(ctx);
+      if (!Custody.isStaff_(ctx) && !(me && me.id === r.employeeId)) throw appError('الطلب غير موجود.', 'NOT_FOUND');
+      if (r.status !== 'pending') throw appError('هذا الطلب تمت معالجته مسبقاً.');
+      var inst = r.wfInstanceId ? Workflow.approvedOf_(r.wfInstanceId) : null;
+      if (!inst) throw appError('لم يُعتمد هذا الطلب في سلسلة.');
+      var plan = Custody.chainPlan_(r, inst);
+      if (plan.why) throw appError(plan.why);
+      return Custody.openFromChain_(ctx, r, inst);
+    });
+    return Custody.view_(res, Custody.maps_());
   },
 
   cancel: function (ctx, p) {

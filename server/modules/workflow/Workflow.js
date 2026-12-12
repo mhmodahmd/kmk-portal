@@ -1014,6 +1014,12 @@ var Workflow = {
     return out;
   },
 
+  /** المثيل إن انتهى معتمداً، وإلا null */
+  approvedOf_: function (instanceId) {
+    var i = instanceId ? Db.get('workflow', 'WfInstances', instanceId) : null;
+    return i && i.status === 'approved' ? i : null;
+  },
+
   lastNote_: function (instanceId) {
     var a = Workflow.rows_('WfActions').filter(function (x) { return x.instanceId === instanceId && x.note && ['approve', 'sign', 'reject', 'return', 'cancel'].indexOf(x.action) >= 0; })
       .sort(function (x, y) { return (x.at || '').localeCompare(y.at || ''); });

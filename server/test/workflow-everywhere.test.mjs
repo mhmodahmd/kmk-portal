@@ -315,5 +315,22 @@ test('custody request chain: the company accountant from settings still approves
   c.ok('inbox.decide', { kind: 'wf.step', id: r.wfInstanceId, approve: true }, c.A);
   const home = c.ok('cus.home', {}, c.T.ahmad);
   eq([home.myCustody.stage, home.myRequest.statusLabel], ['awaiting_signature', 'بانتظار اعتماد محاسب الشركة']);
+  eq(c.ok('cus.list', {}, c.T.sara)[0].statusLabel, 'بانتظار اعتماد المحاسب على سند الصرف', 'the custody list says who it waits for');
+});
+
+test('custody request chain: a request left unopened can be opened from what the chain approved, with the reason when it cannot', () => {
+  const c = setup();
+  c.ok('users.setRoles', { id: c.U.ahmad, roles: { custody: 'holder' } }, c.A);
+  const tpl = c.sysTpl('سارة', [{ name: 'المحاسب', kind: 'approve', assignee: { type: 'user', id: c.U.sara } }]);
+  c.ok('wf.binding.save', { requestType: 'cus.request', templateId: tpl.id }, c.A);
+  const r = c.ok('cus.request.create', { amount: '100' }, c.T.ahmad);
+  c.ok('inbox.decide', { kind: 'wf.step', id: r.wfInstanceId, approve: true }, c.T.sara);
+  eq(c.ok('cus.home', {}, c.T.ahmad).myCustody, null, 'sara holds no accountant role yet');
+  const no = c.fail('cus.request.openApproved', { id: r.id }, c.T.ahmad);
+  truthy(no.message.includes('محاسب') && no.message.includes('سارة'), no.message);
+  c.ok('users.setRoles', { id: c.U.sara, roles: { custody: 'accountant' } }, c.A);
+  eq(c.ok('cus.request.openApproved', { id: r.id }, c.T.ahmad).stage, 'awaiting_signature', 'the holder may press it: the approval is already recorded');
+  eq(c.ok('cus.home', {}, c.T.ahmad).myRequest.status, 'signing');
+  truthy(c.fail('cus.request.openApproved', { id: r.id }, c.T.ahmad).message.includes('مسبقاً'));
 });
 

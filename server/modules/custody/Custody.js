@@ -69,7 +69,7 @@ var CUS = {
   ENTRY: { expense: 'مصروف', receipt: 'مقبوض إضافي' },
   V_TYPES: { payment: 'صرف', receipt: 'قبض' },
   V_STATUS: { requested: 'بانتظار اعتماد المحاسب', signing: 'بانتظار اعتماد المدير', active: 'ساري', rejected: 'مرفوض', cancelled: 'ملغي' },
-  REQ_STATUS: { pending: 'بانتظار اعتماد المحاسب', accountant: 'بانتظار اعتماد محاسب الشركة', signing: 'بانتظار اعتماد المدير', approved: 'تمت الموافقة', rejected: 'مرفوض', cancelled: 'ملغي', in_chain: 'قيد الإجراء في السلسلة', returned: 'معاد للتعديل' },
+  REQ_STATUS: { pending: 'بانتظار اعتماد المحاسب', opening: 'اعتُمد في السلسلة — بانتظار المحاسب ليفتح العهدة', accountant: 'بانتظار اعتماد محاسب الشركة', signing: 'بانتظار اعتماد المدير', approved: 'تمت الموافقة', rejected: 'مرفوض', cancelled: 'ملغي', in_chain: 'قيد الإجراء في السلسلة', returned: 'معاد للتعديل' },
   SETTLEMENT: { carry: 'ترحيل', voucher: 'سند' },
   PAY: { cash: 'نقدي', cheque: 'شيك', transfer: 'تحويل' },
   PROJECT_TYPES: { project: 'مشروع', debt: 'مديونية شخصية' },
@@ -465,7 +465,19 @@ var Custody = {
       if (request.status !== 'pending') throw appError('هذا الطلب تمت معالجته مسبقاً.');
       if (request.employeeId !== emp.id) throw appError('الطلب لا يخص هذا الموظف.');
     }
-    var res = withLock(function () {
+    var res = Custody.openFor_(ctx, emp, { target: target, carryMode: carryMode, openDate: openDate, method: method, chequeNo: chequeNo, notes: notes }, request);
+    Audit.log(ctx.user, 'custody', 'custody.open', 'Custody', res.id, { employee: emp.fullName, amount: kwd_(res.amount), carried: kwd_(res.carriedBalance) });
+    return Custody.view_(res, Custody.maps_());
+  },
+
+  /**
+   * إنشاء العهدة وسند صرفها (بعد التحقق من المدخلات). o.chain = { accountantId, managerId, note } حين تُفتح باعتماد سلسلة الطلب:
+   * المحاسب هو معتمد السند، والمدير موقّعه، فلا يُطلب اعتمادهما مرة أخرى.
+   */
+  openFor_: function (ctx, emp, o, request) {
+    var target = o.target, carryMode = o.carryMode, openDate = o.openDate, method = o.method, chequeNo = o.chequeNo, notes = o.notes;
+    var chain = o.chain || null, by = chain ? chain.accountantId : ctx.user.id;
+    return withLock(function () {
       var active = Custody.activeOf_(emp.id);
       if (active) {
         throw appError('لدى ' + emp.fullName + ' عهدة ' + Custody.stageLabel_(active) + ' (' + active.id + '). ' +
@@ -486,7 +498,7 @@ var Custody = {
       var c = Db.insert('custody', 'Custodies', {
         id: id, periodLabel: label, employeeId: emp.id, amount: amount, carriedBalance: carried, openDate: openDate, status: 'open',
         totalReceipts: 0, totalSpent: 0, remaining: amount + carried, notes: notes, previousCustodyId: prev ? prev.id : '',
-        isImported: false, createdBy: ctx.user.id, createdAt: now, disburseStage: 'awaiting_signature', carryMode: mode
+        isImported: false, createdBy: by, createdAt: now, disburseStage: 'awaiting_signature', carryMode: mode
       });
       // i18n:off — بيان السند يُخزَّن ويُطبع بالعربية
       var reason = 'صرف عهدة نثرية رقم ' + c.id + ' (' + label + ')' +
@@ -495,16 +507,48 @@ var Custody = {
       // i18n:on
       var pv = Vouchers.create_(ctx, {
         type: 'payment', date: openDate, custodyId: c.id, partyName: emp.fullName, amount: amount, reason: reason,
-        paymentMethod: method, chequeNo: chequeNo, requestedBy: request ? request.createdBy : '', requestedAt: request ? request.createdAt : '', deferChain: true
+        paymentMethod: method, chequeNo: chequeNo, requestedBy: request ? request.createdBy : '', requestedAt: request ? request.createdAt : '', deferChain: true,
+        approverId: chain ? by : '', needsCompanyAccountant: !!chain && chain.needsCompanyAccountant
       });
       c = Db.update('custody', 'Custodies', c.id, { openVoucherId: pv.id });
       // سلسلة سند الصرف بعد ربطه بالعهدة (شرط «صرف عهدة»)
-      if (pv.status === 'signing') Vouchers.startChain_(ctx, pv);
-      if (request) Db.update('custody', 'Requests', request.id, { status: 'approved', custodyId: c.id, handledBy: ctx.user.id, handledAt: now });
+      if (request) Db.update('custody', 'Requests', request.id, { status: 'approved', custodyId: c.id, handledBy: by, handledAt: now });
+      if (pv.status !== 'signing') return c; // بانتظار محاسب الشركة
+      if (chain && chain.managerId) {
+        Db.update('custody', 'Vouchers', pv.id, { signedAt: now, signedBy: chain.managerId, signedNote: chain.note, status: 'active', wfInstanceId: chain.instanceId });
+        Custody.advanceOpen_(c, pv.id);
+        Audit.log(ctx.user, 'custody', 'voucher.signed', 'Voucher', pv.id, { number: pv.number, note: chain.note });
+        return Db.get('custody', 'Custodies', c.id);
+      }
+      Vouchers.startChain_(ctx, pv);
       return c;
     });
-    Audit.log(ctx.user, 'custody', 'custody.open', 'Custody', res.id, { employee: emp.fullName, amount: kwd_(res.amount), carried: kwd_(res.carriedBalance) });
-    return Custody.view_(res, Custody.maps_());
+  },
+
+  /**
+   * اعتماد سلسلة طلب العهدة يفتحها مباشرة إن اعتمد فيها محاسب (غير صاحب الطلب). وباعتماد غيره معه (المدير)
+   * يُعدّ سند الصرف موقّعاً وتصير «جاري الصرف». خلاف ذلك يبقى الطلب عند المحاسب كما كان.
+   */
+  openFromChain_: function (ctx, request, inst) {
+    var emp = Staff.get_(request.employeeId);
+    if (!emp || emp.status === 'terminated' || Custody.activeOf_(emp.id)) return null;
+    var list = Workflow.approversFor_(inst.id).filter(function (a) { return a.userId !== emp.userId && a.by !== emp.userId; });
+    var ca = Custody.companyAccountant_();
+    var acc = list.filter(function (a) { return a.userId === ca; })[0] ||
+      list.filter(function (a) { return Permissions.rolesOf(a.userId).custody === 'accountant'; })[0];
+    if (!acc) return null;
+    var others = list.filter(function (a) { return a.by !== acc.by; });
+    var res = Custody.openFor_(ctx, emp, {
+      target: request.amount, carryMode: 'add', openDate: localDate_(), method: 'cash', chequeNo: '', notes: '',
+      chain: {
+        instanceId: inst.id, accountantId: acc.by, managerId: others.length ? others[others.length - 1].by : '',
+        // محاسب الشركة المحدد لم يعتمد في السلسلة: يبقى اعتماده على السند (إلا إن كان هو صاحب الطلب)
+        needsCompanyAccountant: !!ca && ca !== acc.userId && ca !== emp.userId,
+        note: 'اعتُمد في السلسلة «' + inst.templateName + '»'
+      }
+    }, request);
+    Audit.log(ctx.user, 'custody', 'custody.open', 'Custody', res.id, { employee: emp.fullName, amount: kwd_(res.amount), carried: kwd_(res.carriedBalance), auto: true });
+    return res;
   },
 
   confirmReceipt: function (ctx, p) {
@@ -1114,7 +1158,7 @@ var Custody = {
     });
   },
 
-  /** مضيف طلب العهدة: السلسلة قبل المحاسب، والاعتماد يضعه عند المحاسب ليفتح العهدة */
+  /** مضيف طلب العهدة: السلسلة قبل المحاسب، واعتمادها يفتح العهدة (openFromChain_) أو يضعه عند المحاسب */
   wfRequest_: function () {
     return {
       module: 'custody', managerRoles: ['accountant'], label: 'طلب عهدة', system: true, builtinLabel: 'المحاسب يفتح العهدة مباشرة',
@@ -1141,6 +1185,7 @@ var Custody = {
         if (event === 'approved') {
           Db.update('custody', 'Requests', r.id, { status: 'pending' });
           Audit.log(ctx.user, 'custody', 'request.chainApproved', 'Request', r.id, { amount: kwd_(r.amount), template: inst.templateName });
+          Custody.openFromChain_(ctx, Db.get('custody', 'Requests', r.id), inst);
         } else if (event === 'rejected') Db.update('custody', 'Requests', r.id, { status: 'rejected', rejectReason: note || 'رُفض في السلسلة', handledBy: ctx.user.id, handledAt: now });
         else if (event === 'returned') Db.update('custody', 'Requests', r.id, { status: 'returned', rejectReason: note });
         else if (event === 'cancelled') Db.update('custody', 'Requests', r.id, { status: 'cancelled', handledBy: ctx.user.id, handledAt: now });
@@ -1297,7 +1342,8 @@ var Requests = {
     var status = pv && pv.status === 'signing' ? 'signing' : pv && pv.status === 'requested' ? 'accountant' : r.status;
     return {
       id: r.id, employeeId: r.employeeId, employeeName: Custody.empName_(m, r.employeeId), amount: r.amount, reason: r.reason,
-      status: status, statusLabel: CUS.REQ_STATUS[status] || status, custodyId: r.custodyId,
+      status: status, statusLabel: CUS.REQ_STATUS[status === 'pending' && r.wfInstanceId ? 'opening' : status] || status, custodyId: r.custodyId,
+      userId: m.emps[r.employeeId] ? m.emps[r.employeeId].userId || '' : '',
       handledByName: Custody.userName_(m, r.handledBy), handledAt: r.handledAt, rejectReason: r.rejectReason, createdAt: r.createdAt,
       activeCustodyId: active ? active.id : '',
       wfInstanceId: r.wfInstanceId || '', wf: r.wfInstanceId ? Workflow.summaryFor_('cus.request', r.id) : null
@@ -1478,17 +1524,18 @@ var Vouchers = {
       amountInWords: Vouchers.amountInWords_(d.amount), reason: d.reason, paymentMethod: d.paymentMethod || 'cash', chequeNo: d.chequeNo || '',
       createdBy: ctx.user.id, createdAt: now, requestedBy: d.requestedBy || '', requestedAt: d.requestedAt || ''
     };
-    if (ca && ca !== ctx.user.id) {
+    var by = d.approverId || ctx.user.id;
+    if (d.approverId ? d.needsCompanyAccountant : (ca && ca !== ctx.user.id)) {
       // أصدره محاسب غير محاسب الشركة: ينتظر اعتماد محاسب الشركة (بلا رقم حتى يعتمده)
       var req = Db.insert('custody', 'Vouchers', Object.assign(base, {
-        number: '', status: 'requested', requestedBy: base.requestedBy || ctx.user.id, requestedAt: base.requestedAt || now
+        number: '', status: 'requested', requestedBy: base.requestedBy || by, requestedAt: base.requestedAt || now
       }));
       Audit.log(ctx.user, 'custody', 'voucher.request', 'Voucher', req.id, { type: d.type, amount: kwd_(d.amount), party: d.partyName });
       return req;
     }
     var used = Vouchers.numbers_();
     var number = Custody.serial_(Vouchers.prefix_(d.type), Number(d.date.slice(0, 4)), 4, function (n) { return !!used[n]; });
-    var v = Db.insert('custody', 'Vouchers', Object.assign(base, { number: number, status: 'signing', approvedBy: ctx.user.id, approvedAt: now }));
+    var v = Db.insert('custody', 'Vouchers', Object.assign(base, { number: number, status: 'signing', createdBy: by, approvedBy: by, approvedAt: now }));
     Audit.log(ctx.user, 'custody', 'voucher.create', 'Voucher', v.id, { number: number, amount: kwd_(v.amount), party: v.partyName });
     return d.deferChain ? v : Vouchers.startChain_(ctx, v);
   },

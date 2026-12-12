@@ -57,7 +57,7 @@ export interface ChainState { wf: ChainBrief | null; canStart: boolean }
 export interface CusRequest {
   id: string; employeeId: string; employeeName: string; amount: number; reason: string; status: 'pending' | 'accountant' | 'signing' | 'approved' | 'rejected' | 'cancelled' | 'in_chain' | 'returned';
   statusLabel: string; custodyId: string; handledByName: string; handledAt: string; rejectReason: string; createdAt: string; activeCustodyId: string;
-  wfInstanceId: string; wf: ChainBrief | null;
+  wfInstanceId: string; wf: ChainBrief | null; userId: string;
 }
 
 export interface Lookups {

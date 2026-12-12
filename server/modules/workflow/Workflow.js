@@ -1002,6 +1002,18 @@ var Workflow = {
 
   // ───────── أدوات لمضيفي طلبات الوحدات ─────────
   /** آخر ملاحظة قرار في سلسلة (سبب الرفض أو الإعادة) */
+  /** من اعتمد في السلسلة بترتيب المراحل: userId صاحب الصلاحية، وby من ضغط (المفوَّض إن وُجد) */
+  approversFor_: function (instanceId) {
+    var out = [];
+    Workflow.stepsOf_(instanceId).filter(function (s) { var k = (s.config || {}).kind; return s.status === 'done' && (k === 'approve' || k === 'sign'); })
+      .sort(function (a, b) { return a.group - b.group || a.order - b.order; })
+      .forEach(function (s) {
+        var ap = s.approvals || [];
+        ap.forEach(function (id) { out.push({ userId: id, by: ap.length === 1 && s.actedBy ? s.actedBy : id }); });
+      });
+    return out;
+  },
+
   lastNote_: function (instanceId) {
     var a = Workflow.rows_('WfActions').filter(function (x) { return x.instanceId === instanceId && x.note && ['approve', 'sign', 'reject', 'return', 'cancel'].indexOf(x.action) >= 0; })
       .sort(function (x, y) { return (x.at || '').localeCompare(y.at || ''); });

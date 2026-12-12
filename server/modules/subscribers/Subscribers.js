@@ -3,7 +3,8 @@
  *
  * - مصدر الحقيقة كشف البوابة الشهري المستورد في المنصات. هذه الوحدة لا تكتب في المنصات، وتقرأ مبيعاتها.
  * - بيانات التواصل (الاسم والجوال والبريد) تصل في الذاكرة من استيراد المنصات (onPlatformImport_) وتُحفظ هنا مشفّرة
- *   (sealText_ بمفتاح SUB_DATA_KEY في Script Properties). العرض مقنّع، والإظهار والتصدير يُسجَّلان في Audit.
+ *   (sealText_ بمفتاح SUB_DATA_KEY في Script Properties). الجوال يظهر كاملاً لمن يرى المشترك (0.21.0)،
+ *   والبريد مقنّع، وإظهاره والتصدير يُسجَّلان في Audit.
  * - الدورة = شراء اشتراك. نتيجتها: جدّد (شراء جديد للمشتري نفسه حتى نهاية شهر الانتهاء، أي في كشف ذلك الشهر)،
  *   أو بانتظار كشف شهر الانتهاء، أو لم يجدد بعد استيراد ذلك الكشف دون شراء. لا مهلة بالأيام (قرار المستخدم).
  * - حالة المشترك من آخر دورة: سارٍ، ينتهي خلال 7 أيام، لم يجدد (بانتظار الكشف)، لم يجدد.
@@ -200,15 +201,15 @@ var Subscribers = {
 
   pkgNames_: function () { var o = {}; Db.view('platforms', 'Packages').forEach(function (p) { o[p.id] = p.name; }); return o; },
 
-  /** صف عرض: يجمع النموذج وسجل التواصل. الاسم يُفك لموظفي المتابعة فقط */
+  /** صف عرض: يجمع النموذج وسجل التواصل. الاسم والجوال يُفكّان لموظفي المتابعة فقط */
   view_: function (b, rec, ctx, pk, key, users, ci) {
-    var staff = Subscribers.isStaff_(ctx);
+    var open = Subscribers.isStaff_(ctx) && rec && !rec.forgottenAt;
     var lc = Subscribers.lastContact_(ci, b, users);
     return Object.assign(lc, {
       id: rec ? rec.id : '', ref: b.platformId + '|' + b.buyerKey, platformId: b.platformId, status: b.status, statusLabel: SUB.STATUS[b.status],
       packageId: b.packageId, packageName: pk[b.packageId] || '', expiresAt: b.expiresAt, daysLeft: b.daysLeft, waitFor: b.waitFor,
       lastPaidAt: b.lastPaidAt, firstPaidAt: b.firstPaidAt, purchases: b.purchases, totalPaid: b.totalPaid, winback: b.winback,
-      name: staff && rec && !rec.forgottenAt ? Subscribers.open_(rec.nameEnc, key) : '',
+      name: open ? Subscribers.open_(rec.nameEnc, key) : '', mobile: open && rec.mobileEnc ? Subscribers.open_(rec.mobileEnc, key) : '',
       mobileMask: rec ? rec.mobileMask || '' : '', emailMask: rec ? rec.emailMask || '' : '', hasContact: !!(rec && (rec.mobileEnc || rec.emailEnc)),
       country: rec && rec.country ? Platforms.countryLabel_(rec.country) : '', optOut: !!(rec && rec.optOut), forgotten: !!(rec && rec.forgottenAt),
       assignedTo: rec ? rec.assignedTo || '' : '', assignedName: rec && rec.assignedTo && users[rec.assignedTo] ? users[rec.assignedTo].fullName : '',
@@ -347,7 +348,7 @@ var Subscribers = {
       if (p.assigned === 'none' && r && r.assignedTo) return;
       var v = Subscribers.view_(b, r, ctx, pk, key, users, ci);
       if (q) {
-        var hay = (v.name + ' ' + (r && !r.forgottenAt ? Subscribers.open_(r.mobileEnc, key) + ' ' + Subscribers.open_(r.emailEnc, key) : '')).toLowerCase().replace(/\s/g, '');
+        var hay = (v.name + ' ' + (r && !r.forgottenAt ? v.mobile + ' ' + Subscribers.open_(r.emailEnc, key) : '')).toLowerCase().replace(/\s/g, '');
         if (hay.indexOf(q) < 0) return;
       }
       out.push(v);
@@ -378,7 +379,7 @@ var Subscribers = {
     return v;
   },
 
-  /** إظهار الجوال والبريد كاملين — يُسجَّل في سجل العمليات */
+  /** إظهار البريد كاملاً (ومعه الجوال) — يُسجَّل في سجل العمليات */
   reveal: function (ctx, p) {
     var f = Subscribers.find_(ctx, (p || {}).ref);
     if (!f.rec || f.rec.forgottenAt) throw appError('لا بيانات تواصل محفوظة لهذا المشترك.');

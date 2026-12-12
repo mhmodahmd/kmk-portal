@@ -13,7 +13,7 @@ import { useToast } from '../../ui/Overlay';
 import { downloadCsv } from '../attendance/shared';
 import { DashboardSkeleton } from '../correspondence/CorDashboardPage';
 import { ContactButtons } from './SubContact';
-import { LastContactCell, ReplyBadge, daysLeftText, detailLink, useSubLookups, type SubRow } from './shared';
+import { ContactLine, LastContactCell, ReplyBadge, daysLeftText, detailLink, matchesSub, useSubLookups, type SubRow } from './shared';
 
 type Win = '7' | '14' | 'expired';
 interface FollowRow extends SubRow { overdue: boolean }
@@ -33,8 +33,7 @@ export function SubFollowupPage() {
   const set = (k: string, v: string) => { const n = new URLSearchParams(params); if (v) n.set(k, v); else n.delete(k); setParams(n, { replace: true }); };
   const q = useApi<Followup>('sub.followup', { window: w, contact: contact || undefined, packageId: pkg || undefined, assigned: assigned || undefined }, { staleTime: 15_000 });
   const rows = useMemo(() => {
-    const s = search.trim().toLowerCase();
-    return (q.data?.rows || []).filter((r) => !s || (r.name + ' ' + r.mobileMask + ' ' + r.emailMask).toLowerCase().includes(s));
+    return (q.data?.rows || []).filter((r) => matchesSub(r, search));
   }, [q.data, search]);
   const t = useTable(rows, { pageSize: 25 });
   if (q.isError) return <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />;
@@ -67,7 +66,7 @@ export function SubFollowupPage() {
         ]} />
         <Select label={tr("الباقة")} className="w-40" value={pkg} onChange={(e) => set('pkg', e.target.value)} options={[{ value: '', label: tr("الكل") }, ...(L?.packages || []).map((p) => ({ value: p.id, label: p.name }))]} />
         <Select label={tr("المسؤول")} className="w-36" value={assigned} onChange={(e) => set('a', e.target.value)} options={[{ value: '', label: tr("الكل") }, { value: 'me', label: tr("المسندون إليّ") }, { value: 'none', label: tr("غير مسندين") }]} />
-        <div className="min-w-[180px] flex-1"><SearchBox id="sub-follow-search" value={search} onChange={setSearch} placeholder={tr("بحث بالاسم")} /></div>
+        <div className="min-w-[180px] flex-1"><SearchBox id="sub-follow-search" value={search} onChange={setSearch} placeholder={tr("بحث بالاسم أو الجوال")} /></div>
       </div>
 
       <Card padded={false}>
@@ -77,7 +76,7 @@ export function SubFollowupPage() {
             {t.rows.map((r) => (
               <tr key={r.ref} className="cursor-pointer hover:bg-chip/40" onClick={() => nav(detailLink(r.ref))}>
                 <td><span className="flex flex-col"><Link to={detailLink(r.ref)} className="font-semibold text-fg no-underline" onClick={(e) => e.stopPropagation()}>{r.name || tr("(بلا اسم)")}</Link>
-                  <span className="num text-[12px] text-muted" dir="ltr">{[r.mobileMask, r.emailMask].filter(Boolean).join(' · ') || tr("لا تواصل")}</span>
+                  <ContactLine r={r} />
                   <span className="text-[12px] text-muted">{r.packageName}</span></span></td>
                 <td><ContactButtons s={r} compact /></td>
                 <td className="num whitespace-nowrap text-[13px]">{dmy(r.expiresAt)}<div className={r.daysLeft != null && r.daysLeft <= 7 ? 'text-[11px] text-warn' : 'text-[11px] text-muted'}>{daysLeftText(r)}</div></td>

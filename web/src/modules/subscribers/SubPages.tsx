@@ -14,7 +14,7 @@ import { Dialog, useToast } from '../../ui/Overlay';
 import { ReasonDialog } from '../../ui/Decide';
 import { kwd } from '../custody/shared';
 import { ContactButtons, ReplyDialog } from './SubContact';
-import { KEYS, LastContactCell, ReplyBadge, StatusBadge, detailLink, useSubLookups, useTemplates, type AutoKind, type Contact, type SubDashboard, type SubDetail, type SubRow, type Template, type Status } from './shared';
+import { ContactLine, KEYS, LastContactCell, ReplyBadge, StatusBadge, detailLink, matchesSub, mobileOf, useSubLookups, useTemplates, type AutoKind, type Contact, type SubDashboard, type SubDetail, type SubRow, type Template, type Status } from './shared';
 import { downloadCsv } from '../attendance/shared';
 import { DashboardSkeleton } from '../correspondence/CorDashboardPage';
 
@@ -95,8 +95,7 @@ export function SubListPage() {
   const set = (k: string, v: string) => { const n = new URLSearchParams(params); if (v) n.set(k, v); else n.delete(k); setParams(n, { replace: true }); };
   const q = useApi<SubRow[]>('sub.list', { status: status || undefined, packageId: pkg || undefined, assigned: assigned || undefined });
   const rows = useMemo(() => {
-    const s = search.trim().toLowerCase();
-    return (q.data || []).filter((r) => !s || (r.name + ' ' + r.mobileMask + ' ' + r.emailMask).toLowerCase().includes(s));
+    return (q.data || []).filter((r) => matchesSub(r, search));
   }, [q.data, search]);
   const t = useTable(rows, { sort: { key: 'expiresAt', dir: 'asc' } });
   const [exporting, setExporting] = useState(false);
@@ -114,7 +113,7 @@ export function SubListPage() {
         <Select label={tr("الحالة")} className="w-48" value={status} onChange={(e) => set('status', e.target.value)} options={[{ value: '', label: tr("الكل") }, ...(L?.statuses || []).map((s) => ({ value: s.id, label: s.label }))]} />
         <Select label={tr("الباقة")} className="w-44" value={pkg} onChange={(e) => set('pkg', e.target.value)} options={[{ value: '', label: tr("الكل") }, ...(L?.packages || []).map((p) => ({ value: p.id, label: p.name }))]} />
         <Select label={tr("المسؤول")} className="w-36" value={assigned} onChange={(e) => setAssigned(e.target.value)} options={[{ value: '', label: tr("الكل") }, { value: 'me', label: tr("المسندون إليّ") }, { value: 'none', label: tr("غير مسندين") }]} />
-        <div className="min-w-[200px] flex-1"><SearchBox id="sub-search" value={search} onChange={setSearch} placeholder={tr("بحث بالاسم")} /></div>
+        <div className="min-w-[200px] flex-1"><SearchBox id="sub-search" value={search} onChange={setSearch} placeholder={tr("بحث بالاسم أو الجوال")} /></div>
         {L?.isManager && <Button size="sm" variant="ghost" icon="download" loading={exporting} disabled={!rows.length} onClick={exportCsv}>{tr("تنزيل القائمة (Excel)")}</Button>}
       </div>
       <Card padded={false}>
@@ -127,7 +126,7 @@ export function SubListPage() {
             {t.rows.map((r) => (
               <tr key={r.ref} className="cursor-pointer hover:bg-chip/40" onClick={() => nav(detailLink(r.ref))}>
                 <td><span className="flex flex-col"><Link to={detailLink(r.ref)} className="font-semibold text-fg no-underline">{r.name || (r.forgotten ? tr("(حُذفت بياناته)") : tr("(بلا اسم)"))}</Link>
-                  <span className="num text-[12px] text-muted" dir="ltr">{[r.mobileMask, r.emailMask].filter(Boolean).join(' · ') || tr("لا تواصل")}</span></span></td>
+                  <ContactLine r={r} /></span></td>
                 <td className="text-[13px]">{r.packageName}</td>
                 <td className="num whitespace-nowrap text-[13px]">{dmy(r.expiresAt)}{r.daysLeft != null && r.daysLeft <= 7 && <div className="text-[11px] text-warn">{tr("بعد {0} يوم", r.daysLeft)}</div>}</td>
                 <td><StatusBadge s={r} />{r.optOut && <Badge>{tr("أوقف الرسائل")}</Badge>}</td>
@@ -172,13 +171,13 @@ export function SubDetailPage() {
             <div className="mt-1"><StatusBadge s={s} />{s.optOut && <Badge tone="warn">{tr("أوقف الرسائل")}</Badge>}</div>
           </div>
           <div className="flex flex-wrap gap-2">
-            {s.hasContact && !s.forgotten && !shown && <Button size="sm" variant="secondary" icon="eye" onClick={reveal}>{tr("إظهار التواصل")}</Button>}
+            {s.hasEmail && !shown && <Button size="sm" variant="secondary" icon="eye" onClick={reveal}>{tr("إظهار البريد")}</Button>}
             {s.id && !s.forgotten && <Button size="sm" variant="ghost" onClick={() => (s.optOut ? optAct.mutate({ ref, optOut: false }) : setOptingOut(true))}>{s.optOut ? tr("إعادة تفعيل الرسائل") : tr("إيقاف الرسائل")}</Button>}
             {L?.isManager && s.id && <Button size="sm" variant="ghost" icon="user" onClick={() => setAssignTo(s.assignedTo)}>{tr("إسناد")}</Button>}
           </div>
         </div>
         <Facts cols={3} items={[
-          { k: tr("الجوال"), v: <span className="num" dir="ltr">{shown ? shown.mobile || '—' : s.mobileMask || '—'}</span> },
+          { k: tr("الجوال"), v: <span className="num" dir="ltr">{mobileOf(s) || '—'}</span> },
           { k: tr("البريد"), v: <span className="num" dir="ltr">{shown ? shown.email || '—' : s.emailMask || '—'}</span> },
           { k: tr("الدولة"), v: s.country || '—' },
           { k: tr("الباقة الحالية"), v: s.packageName },
@@ -188,7 +187,7 @@ export function SubDetailPage() {
           { k: tr("المسؤول"), v: s.assignedName || '—' },
           { k: tr("إيقاف الرسائل"), v: s.optOut ? tr("{0} · {1}", dateText(s.optOutAt, false), s.optOutReason || '') : '—' }
         ]} />
-        {shown && <p className="m-0 text-[12px] text-muted">{tr("سُجّل إظهار التواصل في سجل العمليات.")}</p>}
+        {shown && <p className="m-0 text-[12px] text-muted">{tr("سُجّل إظهار البريد في سجل العمليات.")}</p>}
         {!s.id && <p className="m-0 rounded-lg bg-warn-bg px-3 py-2 text-[13px] text-warn">{tr("لا بيانات تواصل لهذا المشترك. أعد رفع ملف البوابة الذي فيه عملياته من «المنصات».")}</p>}
         {s.id && !s.forgotten && <div className="border-t border-line pt-3"><ContactButtons s={s} /></div>}
       </Card>

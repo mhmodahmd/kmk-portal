@@ -126,7 +126,7 @@ export function dateText(s: string | null | undefined, withTime = true) {
 }
 
 /** الأرقام العربية الهندية والفارسية ← لاتينية */
-const latinDigits = (s: string) => s.replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660)).replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x06f0));
+export const latinDigits = (s: string) => s.replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660)).replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x06f0));
 
 /**
  * ما يكتبه المستخدم ← yyyy-mm-dd، أو '' إن لم يكن تاريخاً صحيحاً.

@@ -109,6 +109,27 @@ test('subscribers: reveal and export are audited, assignment limits what an agen
   eq([again.forgotten, again.name, again.emailMask, again.purchases], [true, '', '', 1], 'forgotten stays forgotten; statistics remain');
 });
 
+test('subscribers: the full mobile shows to whoever sees the subscriber, without an audit line; the email stays masked', () => {
+  const c = setup();
+  c.ok('plt.import.commit', { platform: 'saad', rows: SEP_OCT }, c.T.sara);
+  const list = c.ok('sub.list', {}, c.T.sara);
+  const dalal = list.find((x) => x.name === 'دلال'), aisha = list.find((x) => x.name === 'عائشة');
+  eq([dalal.mobile, list.find((x) => x.name === 'بدر').mobile], ['50000004', '']);
+  truthy(!JSON.stringify(list).includes('aisha@example.com'), 'the email stays masked');
+  eq(c.ok('sub.get', { ref: aisha.ref }, c.T.huda).mobile, '50000005');
+  eq(c.ok('sub.followup', { window: '7' }, c.T.sara).rows.map((x) => [x.name, x.mobile]), [['دلال', '50000004']]);
+  eq(c.ok('audit.list', { module: 'subscribers' }, c.A).rows.filter((x) => x.action === 'reveal').length, 0);
+  // المشاهد: لا قائمة ولا صفحة ولا متابعة، ولا رقم في اللوحة
+  ['sub.list', 'sub.followup'].forEach((a) => eq(c.fail(a, {}, c.T.ahmad).code, 'FORBIDDEN'));
+  eq(c.fail('sub.get', { ref: aisha.ref }, c.T.ahmad).code, 'FORBIDDEN');
+  truthy(!JSON.stringify(c.ok('sub.dashboard', {}, c.T.ahmad)).includes('5000000'));
+  // المسند لغيرها لا يظهر رقمه لها، والمحذوفة بياناته بلا رقم
+  c.ok('sub.assign', { refs: [dalal.ref], userId: c.uid.huda }, c.T.huda);
+  truthy(!JSON.stringify(c.ok('sub.list', {}, c.T.sara)).includes('50000004'));
+  c.ok('sub.forget', { ref: aisha.ref }, c.T.huda);
+  eq(c.ok('sub.get', { ref: aisha.ref }, c.T.huda).mobile, '');
+});
+
 test('subscribers: contact data is wiped after the retention period without purchases', () => {
   const c = setup();
   c.ok('plt.import.commit', { platform: 'saad', rows: SEP_OCT }, c.T.sara);

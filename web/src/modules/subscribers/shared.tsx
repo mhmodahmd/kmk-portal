@@ -1,6 +1,6 @@
 import { tr } from '../../lib/i18n';
 import { useApi } from '../../lib/useApi';
-import { dateText, daysWord, monthLabel } from '../../lib/format';
+import { dateText, daysWord, latinDigits, monthLabel } from '../../lib/format';
 import { Badge } from '../../ui/Display';
 
 export type Status = 'active' | 'expiring' | 'pending' | 'lapsed';
@@ -24,7 +24,7 @@ export interface LastContact {
 }
 export interface SubRow extends LastContact {
   id: string; ref: string; platformId: string; status: Status; statusLabel: string; packageId: string; packageName: string; expiresAt: string; daysLeft: number | null;
-  waitFor: string; lastPaidAt: string; firstPaidAt: string; purchases: number; totalPaid: number; winback: boolean; name: string; mobileMask: string; emailMask: string;
+  waitFor: string; lastPaidAt: string; firstPaidAt: string; purchases: number; totalPaid: number; winback: boolean; name: string; mobile: string; mobileMask: string; emailMask: string;
   hasContact: boolean; hasMobile: boolean; hasEmail: boolean; suggestKind: string; country: string; optOut: boolean; forgotten: boolean; assignedTo: string; assignedName: string;
 }
 export interface Contact {
@@ -66,6 +66,23 @@ export function StatusBadge({ s }: { s: Pick<SubRow, 'status' | 'statusLabel' | 
 export function ReplyBadge({ reply, label }: { reply: Reply | ''; label: string }) {
   if (!reply) return null;
   return <Badge tone={REPLY_TONE[reply]}>{label}</Badge>;
+}
+
+/** الجوال كاملاً لمن يرى المشترك. القناع احتياط حتى يُحدَّث الخادم */
+export const mobileOf = (r: SubRow) => r.mobile || r.mobileMask;
+
+/** بحث بالاسم أو البريد المقنّع أو الجوال، ولو كُتب الرقم بمسافات أو بأرقام عربية */
+export function matchesSub(r: SubRow, search: string) {
+  const s = latinDigits(search.trim().toLowerCase());
+  if (!s) return true;
+  if ((r.name + ' ' + r.emailMask).toLowerCase().includes(s)) return true;
+  const phone = s.replace(/[\s()+./-]/g, '');
+  return /^\d+$/.test(phone) && mobileOf(r).replace(/\D/g, '').includes(phone);
+}
+
+/** سطر التواصل تحت الاسم في القوائم */
+export function ContactLine({ r }: { r: SubRow }) {
+  return <span className="num text-[12px] text-muted" dir="ltr">{[mobileOf(r), r.emailMask].filter(Boolean).join(' · ') || tr("لا تواصل")}</span>;
 }
 
 /** خلية «آخر تواصل»: التاريخ، ومن تواصل أو «آلي»، والقناة */

@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, defaultShouldDehydrateQuery } from '@tanstack/react-query';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { createSyncStoragePersister } from '@tanstack/query-sync-storage-persister';
 import App from './app/App';
@@ -24,11 +24,13 @@ const queryClient = new QueryClient({
 
 let storage: Storage | undefined;
 try { storage = window.localStorage; } catch { storage = undefined; }
+// جوالات المشتركين تظهر كاملة، فلا تُحفظ قوائمهم وصفحاتهم على الجهاز
+const NOT_STORED = ['sub.list', 'sub.get', 'sub.followup'];
 const persister = createSyncStoragePersister({ storage, key: 'kmk.cache' });
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <PersistQueryClientProvider client={queryClient} persistOptions={{ persister, maxAge: 1000 * 60 * 60 * 24, buster: CLIENT_VERSION + '-' + LANG }}>
+    <PersistQueryClientProvider client={queryClient} persistOptions={{ persister, maxAge: 1000 * 60 * 60 * 24, buster: CLIENT_VERSION + '-' + LANG, dehydrateOptions: { shouldDehydrateQuery: (q) => defaultShouldDehydrateQuery(q) && !NOT_STORED.includes(String(q.queryKey[0])) } }}>
       <ToastProvider>
         <AuthProvider>
           <App />

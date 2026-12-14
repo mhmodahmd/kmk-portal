@@ -123,8 +123,8 @@ function prune(dir, key, tmp, today) {
   const needed = new Set();
   list(dbDir, DB_RE).forEach((n) => withDb(gunzipSync(unseal(key, n, readFileSync(join(dbDir, n)))), tmp, (sql) => fileIds(sql).forEach((f) => needed.add(f.id))));
   const root = join(dir, 'files');
-  list(root, /^[0-9a-f]{2}$/).forEach((d) => readdirSync(join(root, d)).forEach((n) => {
-    if (/^[0-9a-f]{32}\.kmkfile$/.test(n) && !needed.has(n.slice(0, 32))) rmSync(join(root, d, n));
+  list(root, /^[\w-]{2}$/).forEach((d) => readdirSync(join(root, d)).forEach((n) => {
+    if (/^[\w-]+\.kmkfile$/.test(n) && !needed.has(n.slice(0, -'.kmkfile'.length))) rmSync(join(root, d, n));
   }));
 }
 

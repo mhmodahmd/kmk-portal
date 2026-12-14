@@ -267,7 +267,7 @@ export function createGas({ storage, clock, log } = {}) {
         if (mime !== 'application/pdf' || !/^application\/vnd\.google-apps\./.test(it.mime)) throw new Error('Conversion from ' + it.mime + ' to ' + mime + ' failed.');
         return blobOf(Array.from(new TextEncoder().encode(MINI_PDF)), 'application/pdf', it.name + '.pdf');
       },
-      getDateCreated: () => new Dt(it.created || 0), getSize: () => (it.bytes ? it.bytes.length : 0),
+      getMimeType: () => it.mime, getDateCreated: () => new Dt(it.created || 0), getSize: () => (it.bytes ? it.bytes.length : 0),
       makeCopy(name, folder) {
         const nid = 'fi' + (++state.seq);
         D[nid] = { kind: 'file', name, mime: it.mime, bytes: it.bytes ? it.bytes.slice() : [], parent: folder.getId(), created: Dt.now() };
@@ -434,6 +434,6 @@ export function loadServer(sources, globals) {
   const code = ordered.map((s) => '// ── ' + s.path + '\n' + s.code).join('\n;\n');
   const names = Object.keys(globals);
   // eslint-disable-next-line no-new-func
-  const factory = new Function(...names, code + '\n;return { Router: Router, setup: setup, doPost: doPost, processMailQueue: processMailQueue, dailyMaintenance: dailyMaintenance, subscriberReminders: subscriberReminders, installTriggers: installTriggers, Notify: Notify, Backup: Backup, Db: Db, Hr: Hr, Tasks: Tasks, Auth: Auth };');
+  const factory = new Function(...names, code + '\n;return { Router: Router, setup: setup, doPost: doPost, processMailQueue: processMailQueue, dailyMaintenance: dailyMaintenance, subscriberReminders: subscriberReminders, installTriggers: installTriggers, openExport, closeExport, Notify: Notify, Backup: Backup, Db: Db, Hr: Hr, Tasks: Tasks, Auth: Auth };');
   return factory(...names.map((n) => globals[n]));
 }

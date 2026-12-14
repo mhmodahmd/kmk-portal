@@ -7,6 +7,9 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { createClock } from '../server/test/gas-emulator.js';
 import { backup, expired, restore } from './backup.mjs';
+import { boot } from '../server/test/harness.mjs';
+import { seedCompany } from '../server/test/seed.js';
+import { pull } from './pull.mjs';
 import { newKeyText, parseKey } from './crypto.mjs';
 import { createHealth } from './health.mjs';
 import { createJobs } from './jobs.mjs';
@@ -62,6 +65,7 @@ test('قفل الحساب يعمل رغم المعاملات (المحاولات
 });
 
 // ───────── الملفات ─────────
+const filesIn = (dir) => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
 const filesOf = (dir) => readdirSync(dir, { recursive: true }).filter((n) => /[0-9a-f]{32}$/.test(n)).length;
 
 test('الملفات على القرص: طلب أُلغي لا يترك ملفاً، والسلة تُفرَّغ بعد 30 يوماً', () => {
@@ -268,4 +272,61 @@ test('التنبيه: فشل النسخ يصل مدير النظام مرة في
   clock.advance(12 * 3600_000);
   assert.equal(health.alert(), 0);
   rt.close();
+});
+
+// ───────── النقل من البوابة الرسمية ─────────
+test('النقل: نسخة مطابقة من Sheets وDrive، والتغيير أثناءه يُلتقط، والإعادة لا تنزّل الملفات مرتين', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kmk-'));
+  let rt;
+  try {
+    const src = boot(); // محاكي Google
+    const json = (v) => JSON.parse(JSON.stringify(v));
+    await seedCompany(async (a, p, t) => json(src.ok(a, p, t)));
+    const A = src.ok('auth.login', { username: 'admin', password: 'admin1234' }).token;
+    const l = src.ok('cor.save', { direction: 'in', subject: 'كتاب «أول»', party: 'جهة', date: '2026-11-15' }, A), letterId = l.id || l.letter.id;
+    const DOC = Buffer.from('%PDF-1.4 ملف ' + 'x'.repeat(50)).toString('base64');
+    const f = src.ok('cor.file.upload', { letterId, fileName: 'a.pdf', mimeType: 'application/pdf', data: DOC }, A);
+    src.gas.state.props.SUB_DATA_KEY = 'k'.repeat(40);
+    src.srv.openExport();
+
+    let files = 0, touched = false;
+    const call = async (a, p) => {
+      if (a === 'system.export.file') {
+        files++;
+        if (!touched) { touched = true; src.ok('cor.file.upload', { letterId, fileName: 'b.pdf', mimeType: 'application/pdf', data: DOC }, A); } // مستخدم يعمل أثناء النقل
+      }
+      return json(src.ok(a, p, A));
+    };
+    const open = () => createRuntime({ file: join(dir, 'kmk.sqlite'), filesDir: join(dir, 'files') });
+    rt = open();
+    const r = await pull({ call, rt });
+    assert.deepEqual([r.ok, r.differ, r.files.total, r.files.copied, r.files.unavailable], [true, [], 2, 2, []]);
+    assert.ok(r.records > 50);
+    const login = req(rt, 'auth.login', { username: 'sara', password: 'pass12345' });
+    assert.ok(login.ok, 'كلمات المرور تعمل كما هي');
+    const T = req(rt, 'auth.login', { username: 'admin', password: 'admin1234' }).data.token;
+    assert.equal(req(rt, 'cor.file.content', { id: f.id }, T).data?.data, DOC);
+    assert.equal(rt.gas.globals.PropertiesService.getScriptProperties().getProperty('SUB_DATA_KEY'), 'k'.repeat(40));
+    rt.close();
+
+    files = 0;
+    rt = open();
+    const again = await pull({ call, rt });
+    assert.deepEqual([again.ok, files], [true, 0], 'إعادة التشغيل تعيد المطابقة بلا تنزيل');
+    rt.close();
+
+    // ملف تلف على القرص يُكتشف ويُنزَّل من جديد
+    const some = filesIn(join(dir, 'files'))[0];
+    writeFileSync(some, 'broken');
+    rt = open();
+    const fixed = await pull({ call, rt });
+    assert.deepEqual([fixed.ok, files], [true, 1]);
+    rt.close();
+
+    // لا يكتب فوق بيانات بوابة أخرى
+    const other = createRuntime();
+    assert.ok(req(other, 'auth.setup', ADMIN).ok);
+    await assert.rejects(() => pull({ call, rt: other }), /another portal/);
+    other.close();
+  } finally { try { rt.close(); } catch { /* أُغلق */ } rmSync(dir, { recursive: true, force: true }); }
 });

@@ -81,6 +81,7 @@ export function createDiskDrive({ store, dir, derive, now = Date.now, hooks = {}
       if (!r.mime.startsWith(GOOGLE)) throw new Error('Conversion from ' + r.mime + ' to ' + mime + ' failed.');
       return blobOf(readFileSync(pathOf(r.id)), mime, r.name);
     },
+    getMimeType: () => r.mime,
     getDateCreated: () => new Date(r.created), getSize: () => r.size
   });
   const folderApi = (r) => ({
@@ -140,6 +141,15 @@ export function createDiskDrive({ store, dir, derive, now = Date.now, hooks = {}
   return {
     DriveApp, Drive,
     add,
+    /** ملف منقول من Google بمعرّفه نفسه، فلا يتغير أي سجل يشير إليه */
+    importFile({ id, name, mime, created, trashed, parent, bytes }) {
+      if (!/^[\w-]{3,}$/.test(id)) throw new Error('bad file id');
+      write(id, bytes);
+      run(`INSERT INTO _files (id, kind, name, mime, size, parent, created, trashed, text) VALUES (?, 'file', ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET name = excluded.name, mime = excluded.mime, size = excluded.size, trashed = excluded.trashed, text = COALESCE(excluded.text, text)`,
+      id, name, mime, bytes.length, parent, created, trashed ? now() : null, mime.startsWith(GOOGLE) ? bytes.toString('utf8') : null);
+    },
+    importFolder: (id, name) => run("INSERT OR IGNORE INTO _files (id, kind, name, parent, created) VALUES (?, 'folder', ?, 'root', ?)", id, name, now()),
     read: (id) => readFileSync(pathOf(String(id))),
     info: (id) => one('SELECT * FROM _files WHERE id = ?', String(id)) || null,
     setText: (id, text) => run('UPDATE _files SET text = ? WHERE id = ?', text, String(id)),

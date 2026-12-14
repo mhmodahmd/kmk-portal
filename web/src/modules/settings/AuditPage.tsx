@@ -61,7 +61,7 @@ const ACTIONS: Record<string, string> = {
   'person.save': tr("حفظ مستلم من خارج الموظفين"), 'person.delete': tr("حذف مستلم من خارج الموظفين"),
   'party.save': tr("حفظ جهة دافعة"), 'party.delete': tr("حذف جهة دافعة"), 'lines.settings': tr("تعديل بيانات عقد زين"),
   // النظام
-  'backup.run': tr("نسخة احتياطية يدوية"), 'migration.legacyAttendance': tr("نقل بيانات الحضور السابق"), 'migration.legacyCustody': tr("نقل بيانات العهد السابق"), 'migration.legacyCrm': tr("نقل بيانات العملاء السابق")
+  'backup.run': tr("نسخة احتياطية يدوية"), 'data.export': tr("تصدير نسخة كاملة إلى الخادم المحلي"), 'migration.legacyAttendance': tr("نقل بيانات الحضور السابق"), 'migration.legacyCustody': tr("نقل بيانات العهد السابق"), 'migration.legacyCrm': tr("نقل بيانات العملاء السابق")
 };
 
 const MODULES: { value: string; label: string }[] = [

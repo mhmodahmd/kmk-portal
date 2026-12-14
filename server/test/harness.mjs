@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createClock, createGas, loadServer } from './gas-emulator.js';
 
 /** --sqlite: نفس الاختبارات على الخادم المحلي (local/) بدل محاكي Sheets */
-const createRuntime = process.argv.includes('--sqlite') ? (await import('../../local/runtime.mjs')).createRuntime : null;
+const createRuntime = process.argv.includes('--sqlite') ? (await import('../../local/testing.mjs')).createTestRuntime : null;
 
 const SERVER = fileURLToPath(new URL('..', import.meta.url));
 
@@ -30,7 +30,7 @@ export function boot(startAt = '2026-11-15T05:00:00Z') {
   clock.set(startAt);
   const log = process.env.DEBUG ? console.log : undefined;
   let gas, srv;
-  if (createRuntime) ({ gas, srv } = createRuntime({ file: ':memory:', clock, log }));
+  if (createRuntime) ({ gas, srv } = createRuntime({ clock, log }));
   else {
     gas = createGas({ clock, log });
     srv = loadServer(serverSources(), gas.globals);

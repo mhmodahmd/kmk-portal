@@ -16,6 +16,8 @@ export function dataDir() {
   return real;
 }
 
-export const paths = (dir) => ({ db: join(dir, 'kmk.sqlite'), files: join(dir, 'trial-files.json') });
+export const paths = (dir) => ({ db: join(dir, 'kmk.sqlite'), files: join(dir, 'files'), tmp: join(dir, 'tmp'), mail: join(dir, 'secrets', 'mail.xml') });
+/** النسخة التجريبية: البريد لا يخرج إلا إلى صاحب الحساب. الرسمية تُضبط صراحة (KMK_LIVE=1) */
+export const TRIAL = process.env.KMK_LIVE !== '1';
 export const PORT = Number(process.env.KMK_PORT) || 8100;
 export const WEB_DIST = join(REPO, 'local', 'dist');

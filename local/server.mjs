@@ -1,22 +1,27 @@
 /**
- * خادم البوابة المحلي: node local/server.mjs  (KMK_DATA_DIR إلزامي، KMK_PORT اختياري)
+ * خادم البوابة المحلي: node local/server.mjs  (KMK_DATA_DIR إلزامي، والإعدادات في config.json داخله)
  * POST /api طلبات البوابة · GET /api فحص الإصدار · /kmk-portal/ الواجهة
  * يستمع على هذا الجهاز فقط (127.0.0.1).
  */
 import { createReadStream, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
-import { PORT, WEB_DIST } from './config.mjs';
+import { WEB_DIST } from './config.mjs';
 import { log, openPortal } from './open.mjs';
 
 const BASE = '/kmk-portal/';
 const MAX_BODY = 40 * 1024 * 1024; // ملف 25 ميجابايت بعد ترميز base64
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.wasm': 'application/wasm' };
 
-const portal = openPortal(), { rt } = portal;
+const portal = openPortal(), { rt, config } = portal, PORT = config.port;
+const HOSTS = new Set(['localhost:' + PORT, '127.0.0.1:' + PORT, config.publicHost].filter(Boolean));
+const MAX_PENDING = 160 * 1024 * 1024; // مجموع ما يُستقبل في وقت واحد، فلا تُملأ ذاكرة الجهاز
+let pending = 0;
+
+const SAFE = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' };
 
 function send(res, status, body, headers = {}) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...headers });
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SAFE, ...headers });
   res.end(body);
 }
 const fault = (code, message) => JSON.stringify({ ok: false, error: { code, message } });
@@ -27,9 +32,12 @@ function api(req, res) {
   const chunks = [];
   let size = 0;
   req.on('error', () => res.destroy());
+  req.on('close', () => { pending -= size; size = 0; });
   req.on('data', (c) => {
     size += c.length;
-    if (size <= MAX_BODY) return chunks.push(c);
+    pending += c.length;
+    if (size <= MAX_BODY && pending <= MAX_PENDING) return chunks.push(c);
+    chunks.length = 0;
     if (!res.headersSent) send(res, 413, fault('BAD_REQUEST', 'الملف أكبر من المسموح.'), { Connection: 'close' });
   });
   req.on('end', async () => {
@@ -58,13 +66,18 @@ function web(url, res) {
   res.writeHead(200, {
     'Content-Type': TYPES[extname(file)] || 'application/octet-stream',
     'Cache-Control': rel.startsWith('assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
-    'X-Content-Type-Options': 'nosniff'
+    ...SAFE
   });
   createReadStream(file).on('error', () => res.destroy()).pipe(res);
 }
 
 const server = createServer((req, res) => {
-  const url = new URL(req.url, 'http://localhost');
+  // طلب باسم موقع آخر (خداع أسماء النطاقات) لا يُجاب
+  if (!HOSTS.has(String(req.headers.host || '').toLowerCase())) return send(res, 421, '');
+  let url;
+  try { url = new URL(req.url, 'http://localhost'); } catch { return send(res, 400, ''); }
+  // الواجهة على GitHub Pages وحدها يُسمح لها بالاتصال من موقع آخر
+  if (config.webOrigin && req.headers.origin === config.webOrigin) { res.setHeader('Access-Control-Allow-Origin', config.webOrigin); res.setHeader('Vary', 'Origin'); }
   if (url.pathname === '/api') return api(req, res);
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, '');
   if (url.pathname === '/' || url.pathname === '/kmk-portal') return send(res, 302, '', { Location: BASE });
@@ -72,6 +85,9 @@ const server = createServer((req, res) => {
   return send(res, 404, fault('NOT_FOUND', 'غير موجود.'));
 });
 
+server.requestTimeout = 120_000;
+server.headersTimeout = 20_000;
+server.maxConnections = 500;
 server.on('error', (e) => { console.error('server:', e.message); process.exit(1); });
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`KMK One: http://localhost:${PORT}${BASE}`);

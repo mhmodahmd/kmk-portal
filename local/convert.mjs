@@ -17,7 +17,7 @@ const OCR_EXT = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'p
 
 export const shaOf = (bytes) => createHash('sha256').update(Buffer.from(bytes.buffer || bytes, bytes.byteOffset || 0, bytes.byteLength)).digest('hex');
 
-export function createConverter({ tmpDir, log = console.log }) {
+export function createConverter({ tmpDir, enabled = true, log = console.log }) {
   rmSync(tmpDir, { recursive: true, force: true }); // بقايا تشغيل سابق
   mkdirSync(tmpDir, { recursive: true });
   const done = new Map(); // «نوع:بصمة» ← النتيجة، لآخر الملفات فقط
@@ -51,10 +51,12 @@ export function createConverter({ tmpDir, log = console.log }) {
   }
 
   return {
+    /** برامج Office تحتاج جلسة ويندوز مفتوحة: قبل الدخول يؤجَّل التحويل كله */
+    enabled,
     /** يحوّل ملفاً ويحفظ نتيجته. what: 'pdf' أو 'ocr'. تعيد النتيجة أو null إن تعذّر */
     async prepare(what, bytes, { ext, mime }) {
       const kind = what === 'ocr' ? 'ocr' : KIND[ext], inExt = what === 'ocr' ? OCR_EXT[mime] : ext;
-      if (!kind || !inExt || closed) return null;
+      if (!enabled || !kind || !inExt || closed) return null;
       const key = what + ':' + shaOf(bytes);
       if (done.has(key)) return done.get(key);
       if (waiting >= MAX_WAITING) { log('convert: queue is full, left for later'); return null; }

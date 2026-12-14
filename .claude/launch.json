@@ -8,11 +8,11 @@
       "port": 5173
     },
     {
-      "name": "kmk-local-trial",
+      "name": "kmk-local-dev",
       "runtimeExecutable": "node",
       "runtimeArgs": ["local/server.mjs"],
-      "env": { "KMK_DATA_DIR": "E:\\KMK-Data\\trial", "KMK_PORT": "8100" },
-      "port": 8100
+      "env": { "KMK_DATA_DIR": "E:\\KMK-Data\\dev", "KMK_PORT": "8110" },
+      "port": 8110
     }
   ]
 }

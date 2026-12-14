@@ -1,11 +1,14 @@
 /** اختبارات خاصة بالخادم المحلي: node local/test.mjs (والمشتركة: node server/test/run.mjs --sqlite) */
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createClock } from '../server/test/gas-emulator.js';
+import { backup, expired, restore } from './backup.mjs';
+import { newKeyText, parseKey } from './crypto.mjs';
+import { createHealth } from './health.mjs';
 import { createJobs } from './jobs.mjs';
 import { createMail } from './mail.mjs';
 import { buildMessage } from './smtp.mjs';
@@ -185,5 +188,84 @@ test('المهام: كل مهمة في موعدها، وما فات والجها
   assert.deepEqual(jobs.tick(), ['processMailQueue', 'subscriberReminders', 'dailyMaintenance'], 'الثالثة فجراً');
   clock.advance(3 * 86400_000);
   assert.equal(jobs.tick().filter((n) => n === 'dailyMaintenance').length, 1);
+  rt.close();
+});
+
+// ───────── النسخ الاحتياطي ─────────
+test('النسخة المشفّرة تُسترجع كاملة بالمفتاح، ولا تُفتح بغيره، والتلف يُكتشف', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kmk-'));
+  try {
+    const db = join(dir, 'kmk.sqlite'), files = join(dir, 'files'), tmp = join(dir, 'tmp'), to = join(dir, 'box', 'KMK');
+    mkdirSync(join(dir, 'box'));
+    const keyText = newKeyText(), key = parseKey(keyText);
+    const rt = createRuntime({ file: db, filesDir: files });
+    assert.ok(req(rt, 'auth.setup', ADMIN).ok);
+    const id = rt.job(() => rt.drive.DriveApp.getRootFolder().createFile(rt.gas.globals.Utilities.newBlob(Buffer.from('سرّي جداً'), 'text/plain', 'a.txt')).getId());
+    const run = (extra = {}) => backup({ db, files, tmp, key, dirs: [to], ...extra });
+    const first = run();
+    assert.deepEqual([first.results[0].ok, first.results[0].newFiles], [true, 1], first.results[0].error);
+    assert.equal(run({ now: new Date(Date.now() + 1000) }).results[0].newFiles, 0, 'الملف لا يُنسخ مرتين');
+    const box = join(to, 'files', id.slice(0, 2), id + '.kmkfile');
+    assert.ok(!readFileSync(box).includes(Buffer.from('سرّي')));
+
+    const r = restore({ from: to, to: join(dir, 'back'), key });
+    assert.deepEqual([r.files, r.missing], [1, []]);
+    const again = createRuntime({ file: join(dir, 'back', 'kmk.sqlite'), filesDir: join(dir, 'back', 'files') });
+    assert.ok(req(again, 'auth.login', { username: 'admin', password: 'admin1234' }).ok);
+    assert.equal(again.drive.read(id).toString(), 'سرّي جداً');
+    again.close();
+
+    assert.throws(() => restore({ from: to, to: join(dir, 'x1'), key: parseKey(newKeyText()) }), /wrong key/);
+    assert.throws(() => parseKey(keyText.replace(/^./, (c) => (c === 'a' ? 'b' : 'a'))), /not correct/);
+    assert.throws(() => restore({ from: to, to: join(dir, 'back'), key }), /empty/);
+    const bad = readFileSync(box); bad[20] ^= 1; writeFileSync(box, bad);
+    assert.throws(() => restore({ from: to, to: join(dir, 'x2'), key }), /damaged/);
+    assert.match(run({ now: new Date(Date.now() + 2000) }).results[0].error, /damaged/, 'الفحص بعد النسخ يكشف التلف');
+
+    // مكان غير موجود (قرص مفصول) يفشل وحده ولا يمنع الآخر
+    const two = run({ dirs: [join(dir, 'unplugged', 'KMK'), join(dir, 'box', 'KMK2')], now: new Date(Date.now() + 3000) });
+    assert.deepEqual(two.results.map((x) => x.ok), [false, true]);
+    // ملف مفقود من الجهاز: النسخة تنجح مع تنبيه
+    rmSync(join(files, id.slice(0, 2), id));
+    const lost = run({ dirs: [join(dir, 'box', 'KMK3')] }).results[0];
+    assert.equal(lost.ok, true);
+    assert.match(lost.error, /missing/);
+    rt.close();
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('النسخ القديمة: تبقى 30 يوماً، وواحدة لكل شهر لسنة', () => {
+  const names = [];
+  for (let d = Date.parse('2025-06-01'); d <= Date.parse('2026-12-14'); d += 86400000) names.push(`kmk-${new Date(d).toISOString().slice(0, 10)}_030000.kmkdb`);
+  const gone = new Set(expired(names, '2026-12-14')), kept = names.filter((n) => !gone.has(n)).map((n) => n.slice(4, 14));
+  assert.equal(kept.filter((d) => d > '2026-11-14').length, 30);
+  assert.deepEqual(kept.filter((d) => d <= '2026-11-14'), ['2026-01-31', '2026-02-28', '2026-03-31', '2026-04-30', '2026-05-31', '2026-06-30', '2026-07-31', '2026-08-31', '2026-09-30', '2026-10-31']);
+});
+
+test('التنبيه: فشل النسخ يصل مدير النظام مرة في اليوم، ويسكت بعد نجاحه', () => {
+  const clock = createClock();
+  clock.set('2026-12-14T05:00:00Z');
+  const rt = createRuntime({ clock }), now = () => clock.Date.now();
+  assert.ok(req(rt, 'auth.setup', ADMIN).ok);
+  const health = createHealth({ rt, dir: tmpdir(), backupDirs: ['Z:\\x'], now, free: () => 50 * 1024 ** 3 });
+  createJobs({ rt, health, now });
+  const good = { dir: 'Z:\\x', ok: true, error: '' }, bad = { dir: 'Z:\\x', ok: false, error: 'no drive' };
+  assert.equal(health.backupDue(), true, 'أول مرة');
+  health.record('n1', [good]);
+  assert.equal(health.backupDue(), false);
+  assert.equal(health.alert(), 0);
+  clock.advance(19 * 3600_000); // 3 فجراً
+  assert.equal(health.backupDue(), true);
+  health.record('', [bad]);
+  assert.equal(health.backupDue(), false, 'يُعاد بعد ساعة');
+  clock.advance(8 * 3600_000);
+  assert.equal(health.backupDue(), true);
+  assert.equal(health.alert(), 1);
+  assert.equal(health.alert(), 0, 'مرة في اليوم');
+  const token = req(rt, 'auth.login', { username: 'admin', password: 'admin1234' }).data.token;
+  assert.ok(req(rt, 'notify.list', {}, token).data.items.some((x) => x.title === 'النسخة الاحتياطية متوقفة'));
+  health.record('n2', [good]);
+  clock.advance(12 * 3600_000);
+  assert.equal(health.alert(), 0);
   rt.close();
 });

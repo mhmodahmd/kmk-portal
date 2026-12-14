@@ -6,7 +6,7 @@ const MIN = 60_000, KW = 3 * 3600_000;
 const OFFICE = /\.(docx?|xlsx?|pptx?|txt|csv)$/i;
 const MAX_TRIES = 5;
 
-export function createJobs({ rt, mail, converter, now = Date.now, log = console.log }) {
+export function createJobs({ rt, mail, converter, health, runBackup, now = Date.now, log = console.log }) {
   const { store, srv, drive } = rt;
   store.sql.exec(`CREATE TABLE IF NOT EXISTS _jobs (name TEXT PRIMARY KEY, last INTEGER NOT NULL, ok INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS _tries (key TEXT PRIMARY KEY, n INTEGER NOT NULL, next_at INTEGER NOT NULL) WITHOUT ROWID`);
@@ -60,7 +60,7 @@ export function createJobs({ rt, mail, converter, now = Date.now, log = console.
 
   let busy = false;
   async function backfill(max = 5) {
-    if (busy || !converter.idle()) return 0;
+    if (busy || !converter.enabled || !converter.idle()) return 0;
     busy = true;
     let n = 0;
     try {
@@ -93,15 +93,31 @@ export function createJobs({ rt, mail, converter, now = Date.now, log = console.
     return n;
   }
 
+  // ───────── النسخ الاحتياطي ─────────
+  let running = null;
+  /** نسخة الآن (نسخة واحدة في كل وقت). تعيد النتيجة */
+  function backup() {
+    if (!running) {
+      running = runBackup().then((r) => {
+        health.record(r.name, r.results);
+        r.results.forEach((x) => log('backup ' + (x.ok ? 'OK' : 'FAILED') + ' ' + x.dir + ' ' + (x.ok ? `${r.name}, ${x.files} files (${x.newFiles} new)${x.error ? ' · ' + x.error : ''}` : x.error) + (x.warning ? ' · ' + x.warning : '')));
+        return r;
+      }, (e) => { health.record('', health.dirs.map((dir) => ({ dir, ok: false, error: e.message }))); log('backup FAILED ' + e.message); throw e; }).finally(() => { running = null; });
+    }
+    return running;
+  }
+
   let timers = [];
   return {
-    tick, backfill,
+    tick, backfill, backup,
     start() {
       const guard = (p) => p.catch((e) => log('background: ' + (e.stack || e)));
       const beat = () => { try { tick(); } catch (e) { log('jobs: ' + (e.stack || e)); } guard(mail.flush()); };
       beat();
-      timers = [setInterval(beat, 15_000), setInterval(() => guard(backfill()), MIN)];
+      timers = [setInterval(beat, 15_000), setInterval(() => guard(backfill()), MIN),
+        setInterval(() => { if (health.backupDue()) backup().catch(() => {}); }, 2 * MIN),
+        setInterval(() => { try { health.alert(); } catch (e) { log('health: ' + (e.stack || e)); } }, 30 * MIN)];
     },
-    stop() { timers.forEach(clearInterval); }
+    async stop() { timers.forEach(clearInterval); if (running) await running.catch(() => {}); }
   };
 }

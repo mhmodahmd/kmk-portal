@@ -7,6 +7,7 @@ import { sendMail } from './smtp.mjs';
 const DAILY = 400; // حد Gmail العادي 500 رسالة في اليوم
 const TRIES = 4;
 
+/** account: الحساب، أو { pending: true } إن كان محفوظاً ولا يُقرأ الآن (قبل دخول ويندوز): تُصفّ الرسائل وتُرسل لاحقاً */
 export function createMail({ store, account, trial, now = Date.now, log = console.log, send = sendMail }) {
   store.sql.exec(`CREATE TABLE IF NOT EXISTS _outbox (
     id INTEGER PRIMARY KEY AUTOINCREMENT, msg TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'wait', tries INTEGER NOT NULL DEFAULT 0,
@@ -23,14 +24,12 @@ export function createMail({ store, account, trial, now = Date.now, log = consol
       sendEmail(o) {
         if (!account) throw new Error('mail is not set up');
         const m = { to: o.to, name: o.name || '', subject: o.subject, body: o.body, html: o.htmlBody || '' };
-        // النسخة التجريبية لا ترسل إلى أحد غير صاحب الحساب
-        if (trial) { m.subject = '[تجربة] ' + m.subject; m.to = account.user; }
         store.stmt('INSERT INTO _outbox (msg, next_at, at) VALUES (?, ?, ?)').run(JSON.stringify(m), now(), now());
       }
     },
     /** يرسل ما حان وقته، واحدة بعد الأخرى */
     async flush() {
-      if (busy || !account) return 0;
+      if (busy || !account || account.pending) return 0;
       busy = true;
       let n = 0;
       try {
@@ -39,7 +38,10 @@ export function createMail({ store, account, trial, now = Date.now, log = consol
           if (!r) break;
           const end = (state, error) => store.stmt("UPDATE _outbox SET state = ?, error = ?, msg = '' WHERE id = ?").run(state, error, r.id);
           try {
-            await send(account, JSON.parse(r.msg));
+            const m = JSON.parse(r.msg);
+            // النسخة التجريبية لا ترسل إلى أحد غير صاحب الحساب
+            if (trial) { m.subject = '[تجربة] ' + m.subject; m.to = account.user; }
+            await send(account, m);
             end('sent', '');
             n++;
           } catch (e) {
@@ -52,6 +54,11 @@ export function createMail({ store, account, trial, now = Date.now, log = consol
         store.stmt('DELETE FROM _outbox WHERE state <> ? AND at < ?').run('wait', now() - 60 * 86400000);
       } finally { busy = false; }
       return n;
+    },
+    /** سبب توقف البريد، أو '' */
+    problem() {
+      const r = store.stmt("SELECT error, at FROM _outbox WHERE (state = 'failed' AND at > ?) OR (state = 'wait' AND at < ?) ORDER BY id DESC LIMIT 1").get(now() - 86400000, now() - 6 * 3600000);
+      return account && r ? (r.error || 'رسائل تنتظر منذ أكثر من 6 ساعات').slice(0, 150) : '';
     },
     status: () => Object.fromEntries(store.stmt('SELECT state, COUNT(*) AS n FROM _outbox GROUP BY state').all().map((r) => [r.state, r.n]))
   };

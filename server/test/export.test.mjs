@@ -40,11 +40,11 @@ test('export: summaries match the rows; files only through the record that point
 test('freeze: after the move nothing is written or mailed here; only the admin can sign in and export', () => {
   const c = company(at(SUN, '07:00'));
   const rows = () => JSON.stringify(['Users', 'AuditLog', 'Settings'].map((t) => c.srv.Db.all('core', t)));
-  const sara = c.T.sara;
+  const sara = c.T.sara, A = c.A;
   c.srv.freezePortal();
   const before = rows();
-  for (const [a, p, t] of [['home.dashboard', {}, sara], ['att.punch', {}, sara], ['hr.dept.save', { name: 'جديد' }, c.A], ['auth.login', { username: 'sara', password: 'x' }, ''],
-    ['auth.resume', { deviceToken: 'x' }, ''], ['batch', { calls: [{ action: 'hr.dept.save', payload: { name: 'ب' } }] }, c.A]]) eq(c.fail(a, p, t).code, 'UPDATE_REQUIRED', a);
+  for (const [a, p, t] of [['home.dashboard', {}, sara], ['att.punch', {}, sara], ['hr.dept.save', { name: 'جديد' }, A], ['auth.login', { username: 'sara', password: 'x' }, ''],
+    ['auth.resume', { deviceToken: 'x' }, ''], ['batch', { calls: [{ action: 'hr.dept.save', payload: { name: 'ب' } }] }, A]]) eq(c.fail(a, p, t).code, 'UPDATE_REQUIRED', a);
   eq([c.srv.processMailQueue(), c.srv.dailyMaintenance(), c.srv.subscriberReminders()], [0, {}, 0]);
   eq(rows(), before, 'nothing changed');
   truthy(c.ok('auth.login', { username: 'admin', password: 'admin1234' }).token);

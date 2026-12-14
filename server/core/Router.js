@@ -69,6 +69,7 @@ var Router = {
       if (req.v && compareVersions_(req.v, APP.MIN_CLIENT) < 0) {
         throw appError('يوجد إصدار أحدث من البوابة. أعد تحميل الصفحة.', 'UPDATE_REQUIRED');
       }
+      Freeze.assert_(req);
       var routes = Router.routes_();
       if (req.action === 'batch') {
         var calls = (req.payload && req.payload.calls) || [];

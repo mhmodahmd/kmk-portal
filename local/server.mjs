@@ -4,6 +4,7 @@
  * يستمع على هذا الجهاز فقط (127.0.0.1).
  */
 import { createReadStream, statSync } from 'node:fs';
+import { gzip } from 'node:zlib';
 import { createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
 import { WEB_DIST } from './config.mjs';
@@ -52,7 +53,9 @@ function api(req, res) {
       console.error(new Date().toISOString(), 'request failed:', e);
       return send(res, 500, fault('INTERNAL', 'حدث خطأ غير متوقع. حاول مرة أخرى.'));
     }
-    send(res, 200, out);
+    // الرد مضغوط: خط الرفع في المكتب أبطأ من خطوط Google
+    if (out.length < 2000 || !/\bgzip\b/.test(req.headers['accept-encoding'] || '')) return send(res, 200, out);
+    gzip(out, { level: 5 }, (e, z) => (e ? send(res, 200, out) : send(res, 200, z, { 'Content-Encoding': 'gzip' })));
   });
 }
 
@@ -85,7 +88,7 @@ const server = createServer((req, res) => {
   return send(res, 404, fault('NOT_FOUND', 'غير موجود.'));
 });
 
-server.requestTimeout = 120_000;
+server.requestTimeout = 300_000;
 server.headersTimeout = 20_000;
 server.maxConnections = 500;
 server.on('error', (e) => { console.error('server:', e.message); process.exit(1); });

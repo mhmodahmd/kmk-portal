@@ -667,7 +667,7 @@ var Subscribers = {
       var f = Subscribers.find_(ctx, p.ref), rec = Subscribers.recOrThrow_(f), cfg = Subscribers.config_();
       if (rec.forgottenAt || !rec.emailEnc) throw appError('لا بريد محفوظ لهذا المشترك.');
       if (rec.optOut) throw appError('أوقف هذا المشترك الرسائل.');
-      if (!Notify.mailAvailable_()) throw appError('إرسال البريد غير مفعّل في الخادم. شغّل authorizeMail من المحرر مرة واحدة.');
+      if (!Notify.mailAvailable_()) throw appError('إرسال البريد غير مفعّل في الخادم. راجع مدير النظام.');
       if (MailApp.getRemainingDailyQuota() <= SUB.MAIL_RESERVE) throw appError('انتهت حصة البريد اليوم. حاول غداً.');
       var pv = Subscribers.messagePreview(ctx, { ref: p.ref, templateId: p.templateId });
       var subject = p.subject != null ? optionalText(p.subject, 150) : pv.subject, body = p.body != null ? optionalText(p.body, 4000) : pv.body;
@@ -989,5 +989,6 @@ var Subscribers = {
 
 /** مشغّل زمني: كل ساعة، البريد التلقائي للمشتركين حسب الإعدادات */
 function subscriberReminders() {
+  if (Freeze.on_()) return 0;
   try { return Subscribers.autoEmail_(); } catch (e) { console.error('sub reminders: ' + (e.stack || e)); return null; }
 }

@@ -1,10 +1,12 @@
 ﻿# حارس البوابة: يشغّل الخادم ويعيد تشغيله إذا توقف. يعمل بلا نافذة، وسجله في <مجلد البيانات>\logs\watchdog.log
-#   عادي (بعد دخول ويندوز):  watchdog.ps1 -DataDir E:\KMK-Data\trial
+#   عادي (بعد دخول ويندوز):  watchdog.ps1
 #   -Boot  قبل دخول ويندوز: يشغّل الخادم بلا برامج Office ولا بريد، ثم يسلّمه للحارس العادي عند دخولك
 #   -Once  فحص واحد ثم خروج
-param([string]$DataDir = 'E:\KMK-Data\trial', [switch]$Boot, [switch]$Once)
+param([string]$DataDir = '', [switch]$Boot, [switch]$Once)
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path      # E:\KMK-One
+# بلا -DataDir: النسخة المعتمدة، ومجلدها في data.txt (يكتبه install.ps1)
+if (-not $DataDir) { $DataDir = (Get-Content (Join-Path $Root 'data.txt') -Raw -Encoding UTF8).Trim() }
 $Name = Split-Path -Leaf $DataDir
 $Node = 'C:\Program Files\nodejs\node.exe'
 $Logs = Join-Path $DataDir 'logs'

@@ -199,7 +199,7 @@ test('storage: the system admin sees Drive usage, and is alerted once a month at
   eq(c.fail('system.storage', {}, c.T.huda).code, 'FORBIDDEN');
   const s = c.ok('system.storage', {}, c.A);
   eq([s.limit, s.warnAt, s.percent < 1], [15 * 1024 ** 3, 80, true]);
-  const alerts = () => c.ok('notify.list', {}, c.A).items.filter((x) => x.title.includes('مساحة Google Drive'));
+  const alerts = () => c.ok('notify.list', {}, c.A).items.filter((x) => x.title.includes('مساحة ملفات البوابة'));
   c.srv.dailyMaintenance();
   eq(alerts().length, 0);
   c.gas.state.driveLimit = 1000;

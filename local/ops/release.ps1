@@ -1,6 +1,6 @@
 ﻿# ينقل آخر نسخة محفوظة (commit) من المشروع إلى E:\KMK-One ويشغّلها. التعديل في مجلد المشروع لا يمس النسخة العاملة.
 #   للرجوع إلى نسخة سابقة:  release.ps1 -UseVersion <اسم مجلد من E:\KMK-One\versions>
-param([string]$Root = 'E:\KMK-One', [string]$DataDir = 'E:\KMK-Data\trial', [string]$UseVersion = '')
+param([string]$Root = 'E:\KMK-One', [string]$UseVersion = '')
 $ErrorActionPreference = 'Stop'
 $Repo = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path))
 New-Item -ItemType Directory -Force "$Root\versions" | Out-Null
@@ -25,6 +25,6 @@ if (-not (Test-Path "$Root\versions\$version\local\server.mjs")) { throw "الن
 Set-Content "$Root\current.txt" $version -Encoding ascii
 Copy-Item "$Root\versions\$version\local\ops\watchdog.ps1" "$Root\watchdog.ps1" -Force
 
-# الحارس يعيد تشغيل الخادم بالنسخة الجديدة
-Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('server.mjs') -and $_.CommandLine.Contains("--data=$DataDir`"") } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+# الحارس يعيد تشغيل كل الخوادم العاملة بالنسخة الجديدة
+Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('server.mjs') -and $_.CommandLine.Contains("$Root\versions\") } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 Write-Output "current version: $version"

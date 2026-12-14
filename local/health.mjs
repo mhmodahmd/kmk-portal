@@ -36,7 +36,7 @@ export function createHealth({ rt, dir, backupDirs, mailProblem = () => '', now 
         ON CONFLICT(dir) DO UPDATE SET good = MAX(good, excluded.good), tried = excluded.tried, error = excluded.error, name = CASE WHEN excluded.good > 0 THEN excluded.name ELSE name END`)
         .run(r.dir, r.ok ? now() : 0, now(), r.error, r.ok ? name : ''));
       if (results.some((r) => r.ok)) {
-        const out = { at: new Date(now()).toISOString(), day: day(now()), copied: results.filter((r) => r.ok).map((r) => r.dir), skipped: results.filter((r) => !r.ok).map((r) => r.dir), removed: [], folderUrl: '' };
+        const out = { at: new Date(now()).toISOString(), day: day(now()), copied: results.filter((r) => r.ok).map((r) => r.dir), skipped: [], failed: results.filter((r) => !r.ok).map((r) => r.dir), removed: [], folderUrl: '' };
         rt.gas.globals.PropertiesService.getScriptProperties().setProperty('BACKUP_LAST', JSON.stringify(out));
       }
     },

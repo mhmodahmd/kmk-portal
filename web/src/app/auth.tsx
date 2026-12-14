@@ -60,7 +60,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let alive = true;
     (async () => {
       const out = () => { session.clear(false); cacheUser(null); if (alive) setState({ status: 'out', user: null, roles: {} }); };
-      if (!session.token && !(await tryResume())) return out();
+      // تعذّر الاتصال: لا خروج، تبقى النسخة المحفوظة إن وُجدت
+      const resume = () => tryResume().catch(() => null);
+      if (!session.token) {
+        const back = await resume();
+        if (back === null && cached) return;
+        if (!back) return out();
+      }
       const me = async () => {
         const r = await api<{ user: User; roles: Roles }>('auth.me');
         if (!alive) return;
@@ -75,7 +81,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (!cached) out();
           return;
         }
-        if (await tryResume()) { try { await me(); return; } catch { /* يكمل للخروج */ } }
+        const back = await resume();
+        if (back === null && cached) return;
+        if (back) { try { await me(); return; } catch { /* يكمل للخروج */ } }
         out();
       }
     })();

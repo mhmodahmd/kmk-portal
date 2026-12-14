@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { dataDir, paths } from './config.mjs';
+import { dataDir, loadConfig, paths } from './config.mjs';
 import { createRuntime } from './runtime.mjs';
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
@@ -161,6 +161,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const url = new URL(process.argv[2] || '');
     if (url.protocol !== 'https:' || url.hostname !== 'script.google.com') throw new Error('The portal address must be on https://script.google.com');
+    if (loadConfig(dataDir()).live) throw new Error('This folder is the live portal. It is never overwritten.');
     const chunks = [];
     for await (const c of process.stdin) chunks.push(c);
     const { username, password } = JSON.parse(Buffer.from(Buffer.concat(chunks).toString('ascii').trim(), 'base64').toString('utf8'));

@@ -5,7 +5,7 @@ import type { SessionResult } from './types';
  * الاتصال بالخادم. كل الشاشات تمر من هنا، لا fetch مباشر.
  * Content-Type: text/plain يتجنب طلب CORS المسبق الذي لا يدعمه Apps Script.
  */
-export const CLIENT_VERSION = '0.21.0';
+export const CLIENT_VERSION = '0.22.0';
 const API_URL: string = import.meta.env.VITE_API_URL || 'mock';
 export const IS_MOCK = API_URL === 'mock';
 
@@ -76,6 +76,7 @@ async function send<T>(action: string, payload: unknown, token: string): Promise
   return trData(env.data as T);
 }
 
+const KEEP_DEVICE = new Set(['NETWORK', 'BAD_RESPONSE', 'INTERNAL', 'BUSY', 'UPDATE_REQUIRED']);
 let resuming: Promise<boolean> | null = null;
 
 /** يحاول استعادة الجلسة برمز الجهاز المحفوظ (مرة واحدة لكل الطلبات المتزامنة). */
@@ -85,7 +86,12 @@ export function tryResume(): Promise<boolean> {
   if (!resuming) {
     resuming = send<SessionResult>('auth.resume', { deviceToken: device }, '')
       .then((r) => { session.save({ token: r.token }); return true; })
-      .catch(() => { session.clear(true); return false; })
+      .catch((e) => {
+        // انقطاع الخادم أو الإنترنت لا ينسى الجهاز: يُعاد المحاولة لاحقاً
+        if (e instanceof ApiError && KEEP_DEVICE.has(e.code)) throw e;
+        session.clear(true);
+        return false;
+      })
       .finally(() => { resuming = null; });
   }
   return resuming;

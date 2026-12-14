@@ -240,7 +240,7 @@ var Files = {
     var level = s.percent >= 95 ? '95' : '80', gb = function (n) { return (Math.round(n / 1073741824 * 10) / 10) + ''; };
     var items = Db.view('core', 'Users').filter(function (u) { return u.active && u.isSuperAdmin; }).map(function (u) {
       return {
-        userId: u.id, kind: 'event', module: 'system', title: 'مساحة Google Drive للبوابة تقترب من الامتلاء',
+        userId: u.id, kind: 'event', module: 'system', title: 'مساحة ملفات البوابة تقترب من الامتلاء',
         detail: s.percent + '% · ' + gb(s.used) + ' من ' + gb(s.limit) + ' GB', link: '/settings/company',
         refKey: 'drive.storage:' + localDate_().slice(0, 7) + ':' + level
       };

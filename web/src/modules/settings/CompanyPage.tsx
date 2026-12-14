@@ -54,14 +54,14 @@ export default function CompanyPage() {
 
 interface JobsStatus {
   available: boolean; expected: string[]; triggers: string[]; mailQueue: number;
-  backup?: { available: boolean; keepDays: number; last: { at: string; day: string; copied: string[]; skipped: string[]; removed: string[]; folderUrl: string } | null };
+  backup?: { available: boolean; keepDays: number; last: { at: string; day: string; copied: string[]; skipped: string[]; failed?: string[]; removed: string[]; folderUrl: string } | null };
 }
 
 /** النسخ الاحتياطي والمشغّلات الزمنية (مدير النظام) */
 function SystemCard() {
   const q = useApi<JobsStatus>('system.jobs', {}, { staleTime: 60_000 });
   const backup = useAction<Record<string, never>, { copied: string[]; folderUrl: string }>('system.backup', {
-    invalidate: ['system.jobs'], success: (r) => (r.copied.length ? tr("نُسخت {0} قاعدة بيانات إلى درايف", r.copied.length) : tr("نسخة اليوم موجودة مسبقاً"))
+    invalidate: ['system.jobs'], success: (r) => (r.copied.length ? tr("تمت النسخة الاحتياطية") : tr("نسخة اليوم موجودة مسبقاً"))
   });
   const install = useAction<{ install: 1 }, JobsStatus>('system.jobs', { invalidate: ['system.jobs'], success: tr("رُكّبت المشغّلات") });
   const s = q.data;
@@ -71,22 +71,22 @@ function SystemCard() {
     <Card className="flex max-w-2xl flex-col gap-3">
       <div className="flex flex-col">
         <h2 className="m-0 text-[16px] font-semibold">{tr("النسخ الاحتياطي والمهام المؤجّلة")}</h2>
-        <span className="text-[13px] text-muted">{tr("نسخة يومية من ملفات البيانات إلى درايف مالك البوابة (تبقى 30 يوماً)، وإرسال البريد كل دقيقة.")}</span>
+        <span className="text-[13px] text-muted">{tr("نسخة يومية من البيانات إلى مكان النسخ الاحتياطي (تبقى 30 يوماً)، وإرسال البريد كل دقيقة.")}</span>
       </div>
       {q.isError ? <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} /> : !s ? <Loader /> : (
         <>
           <Facts items={[
             { k: tr("آخر نسخة احتياطية"), v: last ? <span className="num">{formatDateTime(last.at)}</span> : tr("لم تُنفَّذ بعد") },
-            { k: tr("ملفات النسخة"), v: last ? tr("{0} نُسخت · {1} مكرّرة", last.copied.length, last.skipped.length) : '—' },
+            { k: tr("ملفات النسخة"), v: last?.failed?.length ? tr("فشل النسخ إلى {0} مكان", last.failed.length) : last ? tr("{0} نُسخت · {1} مكرّرة", last.copied.length, last.skipped.length) : '—' },
             { k: tr("المشغّلات الزمنية"), v: !s.available ? tr("غير متاحة (تحتاج موافقة المالك بعد النشر)") : missing.length ? tr("ناقصة: {0}", missing.join(', ')) : tr("مركّبة ({0})", s.triggers.length) },
             { k: tr("بريد بانتظار الإرسال"), v: <span className="num">{s.mailQueue}</span> }
           ]} />
           <div className="flex flex-wrap gap-2">
             <Button icon="copy" loading={backup.isPending} disabled={!s.backup?.available} onClick={() => backup.mutate({})}>{tr("نسخة احتياطية الآن")}</Button>
             {s.available && missing.length > 0 && <Button variant="ghost" icon="refresh" loading={install.isPending} onClick={() => install.mutate({ install: 1 })}>{tr("تركيب المشغّلات")}</Button>}
-            {last?.folderUrl && <a href={last.folderUrl} target="_blank" rel="noreferrer" className="inline-flex h-11 items-center gap-1.5 px-2 text-accent-fg no-underline sm:h-10">{tr("مجلد النسخ على درايف")}</a>}
+            {last?.folderUrl && <a href={last.folderUrl} target="_blank" rel="noreferrer" className="inline-flex h-11 items-center gap-1.5 px-2 text-accent-fg no-underline sm:h-10">{tr("مجلد النسخ الاحتياطية")}</a>}
           </div>
-          {!s.backup?.available && <p className="m-0 text-[13px] text-muted">{tr("النسخ الاحتياطي يحتاج صلاحية درايف المفعّلة من مالك البوابة.")}</p>}
+          {!s.backup?.available && <p className="m-0 text-[13px] text-muted">{tr("النسخ الاحتياطي غير مفعّل بعد. راجع مالك البوابة.")}</p>}
         </>
       )}
     </Card>
@@ -102,11 +102,11 @@ function StorageCard() {
   return (
     <Card className="flex max-w-2xl flex-col gap-3">
       <div className="flex flex-col">
-        <h2 className="m-0 text-[16px] font-semibold">{tr("مساحة Google Drive")}</h2>
-        <span className="text-[13px] text-muted">{tr("المرفقات والمستندات والنسخ الاحتياطية في حساب البوابة، ومعها بريده وصوره.")}</span>
+        <h2 className="m-0 text-[16px] font-semibold">{tr("مساحة الملفات")}</h2>
+        <span className="text-[13px] text-muted">{tr("ما تستخدمه المرفقات والمستندات من المساحة المتاحة للبوابة.")}</span>
       </div>
       {q.isError ? <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} /> : q.isPending ? <Loader /> : !s ? (
-        <p className="m-0 text-[13px] text-muted">{tr("صلاحية درايف غير مفعّلة بعد.")}</p>
+        <p className="m-0 text-[13px] text-muted">{tr("مساحة الملفات غير مفعّلة بعد.")}</p>
       ) : (
         <>
           <div className="h-2.5 w-full overflow-hidden rounded-full bg-chip" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={s.percent} aria-label={tr("المستخدم من المساحة")}>
@@ -114,7 +114,7 @@ function StorageCard() {
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
             <span className="num">{tr("{0} من {1} جيجابايت ({2}%)", gb(s.used), gb(s.limit), s.percent)}</span>
-            {s.percent >= s.warnAt && <span className="font-semibold text-bad">{tr("المساحة تقترب من الامتلاء: وسّعها من Google One أو احذف ما لا يلزم")}</span>}
+            {s.percent >= s.warnAt && <span className="font-semibold text-bad">{tr("المساحة تقترب من الامتلاء: وسّعها أو احذف ما لا يلزم")}</span>}
           </div>
         </>
       )}

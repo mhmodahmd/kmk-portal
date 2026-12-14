@@ -20,7 +20,7 @@ function serverSources() {
 }
 
 const EXPORTS = ['Router', 'setup', 'doGet', 'processMailQueue', 'dailyMaintenance', 'subscriberReminders', 'installTriggers',
-  'Notify', 'Backup', 'Db', 'Hr', 'Tasks', 'Auth', 'Files', 'FILES_OFFICE', 'schemaOf_', 'withLock', 'newId', 'appError', 'localDate_', 'Export', 'openExport', 'closeExport'];
+  'Notify', 'Backup', 'Db', 'Hr', 'Tasks', 'Auth', 'Files', 'FILES_OFFICE', 'schemaOf_', 'withLock', 'newId', 'appError', 'localDate_', 'Export', 'openExport', 'closeExport', 'freezePortal', 'unfreezePortal'];
 
 function load(globals) {
   const code = serverSources().map((s) => '// ── ' + s.path + '\n' + s.code).join('\n;\n');

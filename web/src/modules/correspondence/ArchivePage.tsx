@@ -224,7 +224,7 @@ export function TextSearchCard() {
         <Button type="submit" icon="search" loading={run.isPending}>{tr("بحث")}</Button>
       </form>
       {error && <div role="alert" className="mx-5 mb-4 rounded-lg bg-bad-bg px-3 py-2.5 text-bad">{error}</div>}
-      {res && (res.length ? res.map((l) => <LetterLine key={l.id} l={l} />) : <p className="m-0 px-5 pb-4 text-[13px] text-muted">{tr("لا نتائج. قد يحتاج Drive دقائق ليفهرس الملفات الجديدة.")}</p>)}
+      {res && (res.length ? res.map((l) => <LetterLine key={l.id} l={l} />) : <p className="m-0 px-5 pb-4 text-[13px] text-muted">{tr("لا نتائج. قد تحتاج الملفات الجديدة دقائق حتى تظهر في البحث.")}</p>)}
     </Card>
   );
 }

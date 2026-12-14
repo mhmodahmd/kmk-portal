@@ -53,12 +53,14 @@ var Jobs = {
 
 /** مشغّل زمني: كل دقيقة */
 function processMailQueue() {
+  if (Freeze.on_()) return 0;
   try { Workflow.sweepIfDue_(); } catch (e) { console.error('wf sweep: ' + (e.stack || e)); } // مدد السلاسل: مرة في الساعة
   return Notify.drainMail_();
 }
 
 /** مشغّل زمني: يومياً */
 function dailyMaintenance() {
+  if (Freeze.on_()) return {};
   var out = {};
   try { out.backup = Backup.run_(); } catch (e) { out.backupError = String(e); console.error('backup: ' + (e.stack || e)); }
   try { out.mail = Notify.drainMail_(); } catch (e) { console.error('mail: ' + e); }

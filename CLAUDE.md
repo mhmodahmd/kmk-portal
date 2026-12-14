@@ -9,6 +9,7 @@
 - `docs/04-data-model.md` الجداول والروابط
 - `docs/05-permissions.md` الصلاحيات
 - `docs/06-roadmap.md` المرحلة الحالية
+- `docs/12-local-server.md` نقل الخادم والبيانات إلى جهاز الشركة (`local/`)
 
 إذا تعارض طلب مع الوثائق: نبّه المستخدم، وحدّث الوثيقة بعد موافقته قبل الكود.
 
@@ -33,7 +34,8 @@
 - كل شاشة تعمل على عرض 360px.
 
 ### الاختبار
-- كل تغيير في الخادم يُختبر بـ `node server/test/run.mjs` (محاكي Apps Script في `server/test/`)، وكل سلوك جديد يضاف له اختبار.
+- كل تغيير في الخادم يُختبر بـ `node server/test/run.mjs` (محاكي Apps Script في `server/test/`)، وكل سلوك جديد يضاف له اختبار. ويجب أن تمر أيضاً على الخادم المحلي: `node server/test/run.mjs --sqlite` و `node --test local/test.mjs`.
+- أي تغيير في دوال `core/Db.js` العامة يُطبَّق في `local/db-sqlite.mjs`.
 - `npm run dev:mock` يشغّل كود الخادم الحقيقي داخل المتصفح، فلا يُكتب منطق خادم مكرر في الواجهة.
 - لا يعتمد كود الخادم على ترتيب تحميل الملفات: الوحدات تُسجَّل في `ModuleRoutes_` و `ModuleSchemas_` و `ModuleProviders_` (Router.js).
 

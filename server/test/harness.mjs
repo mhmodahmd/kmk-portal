@@ -6,6 +6,9 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createClock, createGas, loadServer } from './gas-emulator.js';
 
+/** --sqlite: نفس الاختبارات على الخادم المحلي (local/) بدل محاكي Sheets */
+const createRuntime = process.argv.includes('--sqlite') ? (await import('../../local/runtime.mjs')).createRuntime : null;
+
 const SERVER = fileURLToPath(new URL('..', import.meta.url));
 
 function walk(dir) {
@@ -25,8 +28,13 @@ export function serverSources() {
 export function boot(startAt = '2026-11-15T05:00:00Z') {
   const clock = createClock();
   clock.set(startAt);
-  const gas = createGas({ clock, log: process.env.DEBUG ? console.log : undefined });
-  const srv = loadServer(serverSources(), gas.globals);
+  const log = process.env.DEBUG ? console.log : undefined;
+  let gas, srv;
+  if (createRuntime) ({ gas, srv } = createRuntime({ file: ':memory:', clock, log }));
+  else {
+    gas = createGas({ clock, log });
+    srv = loadServer(serverSources(), gas.globals);
+  }
   const call = (action, payload = {}, token = '') => srv.Router.handle({ action, payload, token, v: '9.9.9' });
   /** يستدعي ويتوقع النجاح */
   const ok = (action, payload, token) => {

@@ -3,7 +3,9 @@
 param([string]$DataDir = 'E:\KMK-Data\real-copy', [string]$Url = '')
 $ErrorActionPreference = 'Stop'
 $Repo = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path))
-if (-not $Url) { $Url = (& gh variable get API_URL -R mhmodahmd/kmk-portal) }
+# عنوان خادم البوابة الرسمية محفوظ في config.json داخل مجلد النسخة ("source")
+$cfg = Join-Path $DataDir 'config.json'
+if (-not $Url -and (Test-Path $cfg)) { $Url = (Get-Content $cfg -Raw -Encoding UTF8 | ConvertFrom-Json).source }
 if (-not $Url) { Write-Host 'The portal address was not found.'; exit 1 }
 $user = (Read-Host 'KMK One username (system admin)').Trim()
 $pass = Read-Host 'Password (hidden while you type)' -AsSecureString

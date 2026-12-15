@@ -255,6 +255,41 @@ test('everywhere: custody — request through a chain, the opening voucher and t
   eq(c.ok('cus.statement', { id: cu.id }, c.T.huda).signs.manager.name, 'مدير النظام');
 });
 
+test('custody close statement: the manager link stays available during the chain, and creating it cancels the chain', () => {
+  const c = setup();
+  c.ok('users.setRoles', { id: c.U.huda, roles: { attendance: 'hr', hr: 'hr', custody: 'accountant' } }, c.A);
+  c.ok('users.setRoles', { id: c.U.ahmad, roles: { custody: 'holder' } }, c.A);
+  c.ok('settings.update', { company: { name: 'كي ام كي', managerUserId: c.U.admin } }, c.A);
+  const top = c.sysTpl('الإدارة', [{ name: 'مدير الشركة', kind: 'approve', assignee: { type: 'company_manager' } }]);
+  c.ok('wf.binding.save', { requestType: 'cus.close', templateId: top.id }, c.A);
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+  const cu = c.ok('cus.open', { employeeId: c.emp.ahmad.id, amount: '100' }, c.T.huda);
+  c.ok('cus.sign.submit', { token: c.ok('cus.sign.create', { kind: 'voucher', id: cu.openVoucherId }, c.T.huda).token, data: png });
+  c.ok('cus.confirmReceipt', { id: cu.id }, c.T.ahmad);
+  c.ok('cus.expense.save', { custodyId: cu.id, date: SUN, amount: '30', description: 'ضيافة', category: 'ضيافة وبوفيه', noAttachmentReason: 'فاتورة ورقية' }, c.T.ahmad);
+  c.ok('cus.requestClose', { id: cu.id }, c.T.ahmad);
+  c.ok('cus.approve', { id: cu.id, settlementMethod: 'carry' }, c.T.huda);
+  let g = c.ok('cus.get', { id: cu.id }, c.T.huda);
+  const inst = g.chains.statement.wf.instanceId;
+  eq([g.custody.status, g.chains.statement.wf.status, g.can.signStatement], ['signing', 'running', true]);
+  eq(c.ok('cus.get', { id: cu.id }, c.A).can.signStatement, true, 'the system admin sees the link too');
+
+  // المحاسب ينشئ الرابط والسلسلة جارية: تُلغى السلسلة
+  const first = c.ok('cus.sign.create', { kind: 'statement', id: cu.id }, c.T.huda);
+  g = c.ok('cus.get', { id: cu.id }, c.T.huda);
+  eq([g.custody.status, g.chains.statement.wf.status, g.signLinks.statement.status], ['signing', 'cancelled', 'open']);
+  eq(c.ok('wf.get', { instanceId: inst }, c.A).chain.status, 'cancelled');
+  // مدير النظام ينشئ رابطاً جديداً يُبطل السابق، والمدير يوقّع فتُغلق العهدة
+  const link = c.ok('cus.sign.create', { kind: 'statement', id: cu.id }, c.A);
+  eq(c.fail('cus.sign.view', { token: first.token }).code, 'REVOKED');
+  c.ok('cus.sign.submit', { token: link.token, data: png });
+  g = c.ok('cus.get', { id: cu.id }, c.T.ahmad);
+  eq([g.custody.status, g.signLinks.statement.status], ['closed', 'signed']);
+  // لا رابط بعد الإغلاق
+  truthy(c.fail('cus.sign.create', { kind: 'statement', id: cu.id }, c.T.huda).message.includes('مسبقاً'));
+});
+
 test('custody request chain: accountant then manager approval opens the custody straight away', () => {
   const c = setup();
   c.ok('users.setRoles', { id: c.U.huda, roles: { attendance: 'hr', hr: 'hr', custody: 'accountant' } }, c.A);

@@ -381,7 +381,8 @@ export function SignActions({ kind, id, info, chain, onDone }: { kind: 'voucher'
     finally { setUpBusy(false); }
   };
   const statusText: Record<SignLinkInfo['status'], string> = { open: tr("أُرسل رابط التوقيع للمدير"), expired: tr("انتهت صلاحية آخر رابط"), signed: tr("وقّع المدير"), rejected: tr("رفض المدير"), revoked: tr("أُبطل الرابط") };
-  if (liveWf) return (
+  // كشف الإقفال: يبقى رابط المدير متاحاً والسلسلة جارية، وإنشاؤه يلغيها (docs/09)
+  if (liveWf && kind !== 'statement') return (
     <div className="flex flex-col gap-1">
       <span className="text-[13px] text-muted">{tr("قرار الإدارة في السلسلة الإجرائية داخل النظام، ومن يعتمد يوقّع بتوقيعه المحفوظ.")}</span>
       <RequestSteps wf={liveWf} />
@@ -389,7 +390,12 @@ export function SignActions({ kind, id, info, chain, onDone }: { kind: 'voucher'
   );
   return (
     <div className="flex flex-col gap-2">
-      {chain?.wf && <span className="flex flex-wrap items-center gap-2 text-[13px] text-muted">{tr("آخر سلسلة: {0}", chain.wf.statusLabel)}<RequestSteps wf={chain.wf} /></span>}
+      {liveWf ? (
+        <div className="flex flex-col gap-1">
+          <span className="text-[13px] text-muted">{tr("الكشف في السلسلة الإجرائية. إنشاء رابط المدير يلغي السلسلة الجارية ويصير القرار للرابط.")}</span>
+          <RequestSteps wf={liveWf} />
+        </div>
+      ) : chain?.wf && <span className="flex flex-wrap items-center gap-2 text-[13px] text-muted">{tr("آخر سلسلة: {0}", chain.wf.statusLabel)}<RequestSteps wf={chain.wf} /></span>}
       {info && (
         <span className="text-[13px] text-muted">
           {statusText[info.status]} · {formatDateTime(info.actedAt || info.createdAt)}{info.rejectReason ? ' — ' + info.rejectReason : ''}
@@ -400,8 +406,8 @@ export function SignActions({ kind, id, info, chain, onDone }: { kind: 'voucher'
         <Button size="sm" icon="key" loading={create.isPending} onClick={() => { setError(''); create.mutate({ kind, id }, { onError: (e) => setError(e.message) }); }}>
           {info?.status === 'open' ? tr("رابط جديد للمدير") : tr("إنشاء رابط اعتماد المدير")}
         </Button>
-        <Button size="sm" variant="ghost" icon="check" onClick={() => { setNote(''); setError(''); setPaper(true); }}>{tr("وقّع ورقياً")}</Button>
-        {drive && (
+        {!liveWf && <Button size="sm" variant="ghost" icon="check" onClick={() => { setNote(''); setError(''); setPaper(true); }}>{tr("وقّع ورقياً")}</Button>}
+        {drive && !liveWf && (
           <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-3 text-[13px] font-medium text-accent-fg hover:bg-chip">
             <Icon name="download" size={16} className="rotate-180" />{upBusy ? tr("جارٍ الرفع") : tr("رفع النسخة الموقّعة")}
             <input type="file" accept="image/*,application/pdf" className="sr-only" disabled={upBusy} onChange={(ev) => { uploadSigned(ev.target.files?.[0]); ev.target.value = ''; }} />

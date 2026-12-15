@@ -95,10 +95,10 @@ export default function CustodyDetailPage() {
             <SignActions kind="voucher" id={openVoucher.id} info={q.data.signLinks.openVoucher} chain={q.data.chains?.openVoucher} />
           </div>
         )}
-        {can.signStatement && (
+        {(can.signStatement || can.statementLink) && (
           <div className="flex flex-col gap-2 rounded-lg border border-line p-3 no-print">
             <span className="font-semibold">{tr("كشف التسوية بانتظار توقيع الإدارة")}</span>
-            <SignActions kind="statement" id={c.id} info={q.data.signLinks.statement} chain={q.data.chains?.statement} />
+            <SignActions kind="statement" id={c.id} info={q.data.signLinks.statement} chain={q.data.chains?.statement} linkOnly={!can.signStatement} />
           </div>
         )}
       </Card>

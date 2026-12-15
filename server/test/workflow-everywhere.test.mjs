@@ -290,6 +290,24 @@ test('custody close statement: the manager link stays available during the chain
   truthy(c.fail('cus.sign.create', { kind: 'statement', id: cu.id }, c.T.huda).message.includes('مسبقاً'));
 });
 
+test('custody close statement: an accountant who owns the custody gets the manager link only', () => {
+  const c = setup();
+  c.ok('users.setRoles', { id: c.U.huda, roles: { attendance: 'hr', hr: 'hr', custody: 'accountant' } }, c.A);
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const cu = c.ok('cus.open', { employeeId: c.emp.huda.id, amount: '100' }, c.A);
+  c.ok('cus.sign.submit', { token: c.ok('cus.sign.create', { kind: 'voucher', id: cu.openVoucherId }, c.A).token, data: png });
+  c.ok('cus.confirmReceipt', { id: cu.id }, c.T.huda);
+  c.ok('cus.expense.save', { custodyId: cu.id, date: SUN, amount: '30', description: 'ضيافة', category: 'ضيافة وبوفيه', noAttachmentReason: 'فاتورة ورقية' }, c.T.huda);
+  c.ok('cus.requestClose', { id: cu.id }, c.T.huda);
+  c.ok('cus.approve', { id: cu.id, settlementMethod: 'carry' }, c.A);
+  const g = c.ok('cus.get', { id: cu.id }, c.T.huda);
+  eq([g.custody.status, g.can.signStatement, g.can.statementLink], ['signing', false, true], 'the owner may send the link, not sign it on paper');
+  const link = c.ok('cus.sign.create', { kind: 'statement', id: cu.id }, c.T.huda);
+  c.ok('cus.sign.submit', { token: link.token, data: png });
+  eq(c.ok('cus.get', { id: cu.id }, c.T.huda).custody.status, 'closed');
+  eq(c.ok('cus.get', { id: cu.id }, c.T.huda).can.statementLink, false);
+});
+
 test('custody request chain: accountant then manager approval opens the custody straight away', () => {
   const c = setup();
   c.ok('users.setRoles', { id: c.U.huda, roles: { attendance: 'hr', hr: 'hr', custody: 'accountant' } }, c.A);

@@ -338,6 +338,8 @@ var Custody = {
         signOpen: staffOther && awaitingOpen && pv.status === 'signing',
         approveOpen: staff && awaitingOpen && pv.status === 'requested' && !Vouchers.approveBlock_(ctx, pv),
         signStatement: staffOther && c.status === 'signing',
+        // رابط المدير وحده (بلا توقيع ورقي ولا رفع): للمحاسب ومدير النظام ولو كان صاحب العهدة، فالموقّع هو المدير
+        statementLink: staff && c.status === 'signing',
         delete: sup
       },
       chains: {

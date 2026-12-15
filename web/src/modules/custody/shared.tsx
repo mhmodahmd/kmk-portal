@@ -348,7 +348,7 @@ export function VoucherFormDialog({ open, onClose, request }: { open: boolean; o
 }
 
 // ───────── توقيع الإدارة: رابط للمدير أو تأكيد التوقيع الورقي ─────────
-export function SignActions({ kind, id, info, chain, onDone }: { kind: 'voucher' | 'statement'; id: string; info: SignLinkInfo | null; chain?: ChainState | null; onDone?: () => void }) {
+export function SignActions({ kind, id, info, chain, onDone, linkOnly }: { kind: 'voucher' | 'statement'; id: string; info: SignLinkInfo | null; chain?: ChainState | null; onDone?: () => void; linkOnly?: boolean }) {
   const toast = useToast();
   const toChain = useAction<{ kind: string; id: string }, { instanceId: string }>('cus.chain.start', { invalidate: ['cus.get', 'cus.list', 'cus.home', 'cus.voucher.list'], success: tr("أُرسل للسلسلة الإجرائية"), silentError: true, onSuccess: () => onDone?.() });
   const liveWf = chain?.wf && (chain.wf.status === 'running' || chain.wf.status === 'returned') ? chain.wf : null;
@@ -402,12 +402,12 @@ export function SignActions({ kind, id, info, chain, onDone }: { kind: 'voucher'
         </span>
       )}
       <div className="flex flex-wrap gap-2">
-        {chain?.canStart && <Button size="sm" variant="primary" icon="history" loading={toChain.isPending} onClick={() => { setError(''); toChain.mutate({ kind, id }, { onError: (e) => setError(e.message) }); }}>{tr("إرسال للسلسلة الإجرائية")}</Button>}
+        {chain?.canStart && !linkOnly && <Button size="sm" variant="primary" icon="history" loading={toChain.isPending} onClick={() => { setError(''); toChain.mutate({ kind, id }, { onError: (e) => setError(e.message) }); }}>{tr("إرسال للسلسلة الإجرائية")}</Button>}
         <Button size="sm" icon="key" loading={create.isPending} onClick={() => { setError(''); create.mutate({ kind, id }, { onError: (e) => setError(e.message) }); }}>
           {info?.status === 'open' ? tr("رابط جديد للمدير") : tr("إنشاء رابط اعتماد المدير")}
         </Button>
-        {!liveWf && <Button size="sm" variant="ghost" icon="check" onClick={() => { setNote(''); setError(''); setPaper(true); }}>{tr("وقّع ورقياً")}</Button>}
-        {drive && !liveWf && (
+        {!liveWf && !linkOnly && <Button size="sm" variant="ghost" icon="check" onClick={() => { setNote(''); setError(''); setPaper(true); }}>{tr("وقّع ورقياً")}</Button>}
+        {drive && !liveWf && !linkOnly && (
           <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-3 text-[13px] font-medium text-accent-fg hover:bg-chip">
             <Icon name="download" size={16} className="rotate-180" />{upBusy ? tr("جارٍ الرفع") : tr("رفع النسخة الموقّعة")}
             <input type="file" accept="image/*,application/pdf" className="sr-only" disabled={upBusy} onChange={(ev) => { uploadSigned(ev.target.files?.[0]); ev.target.value = ''; }} />

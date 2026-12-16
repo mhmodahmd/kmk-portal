@@ -338,6 +338,8 @@ var Custody = {
         signOpen: staffOther && awaitingOpen && pv.status === 'signing',
         approveOpen: staff && awaitingOpen && pv.status === 'requested' && !Vouchers.approveBlock_(ctx, pv),
         signStatement: staffOther && c.status === 'signing',
+        // رابط المدير وحده (بلا توقيع ورقي ولا رفع): للمحاسب ومدير النظام ولو كان صاحب العهدة، فالموقّع هو المدير
+        statementLink: staff && c.status === 'signing',
         delete: sup
       },
       chains: {
@@ -1816,7 +1818,11 @@ var Sign = {
     var t = Sign.target_(kind, p.id);
     var err = Sign.error_(t);
     if (err) throw appError(err + '، لا يُرسل للتوقيع.');
-    if (Workflow.liveOf_(kind === 'voucher' ? t.voucher.wfInstanceId : t.custody.closeWfInstanceId)) throw appError('المستند في سلسلة اعتماد داخل النظام، والقرار من صفحة السلسلة.');
+    if (kind === 'voucher' && Workflow.liveOf_(t.voucher.wfInstanceId)) throw appError('المستند في سلسلة اعتماد داخل النظام، والقرار من صفحة السلسلة.');
+    // كشف الإقفال (docs/09): الرابط يحل محل السلسلة الجارية، فتُلغى حتى لا يتكرر الاعتماد
+    if (kind === 'statement' && Workflow.liveOf_(t.custody.closeWfInstanceId)) {
+      Workflow.cancelFor_(ctx, t.custody.closeWfInstanceId, 'أُرسل رابط توقيع المدير بدل السلسلة');
+    }
     var cfg = Custody.settings_();
     var managerName = cfg.managerName || 'المدير';
     var token = randomToken_();

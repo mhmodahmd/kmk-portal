@@ -45,7 +45,7 @@ export interface VoucherView {
 
 export interface CustodyDetail {
   custody: CustodyView; requestReason: string; stages: StageStep[]; expenses: ExpenseView[]; vouchers: VoucherView[];
-  can: { edit: boolean; requestClose: boolean; review: boolean; note: boolean; correct: boolean; confirmReceipt: boolean; signOpen: boolean; approveOpen: boolean; signStatement: boolean; delete: boolean };
+  can: { edit: boolean; requestClose: boolean; review: boolean; note: boolean; correct: boolean; confirmReceipt: boolean; signOpen: boolean; approveOpen: boolean; signStatement: boolean; statementLink: boolean; delete: boolean };
   openVoucherStatus: '' | VoucherView['status']; companyAccountantName: string;
   signLinks: { statement: SignLinkInfo | null; openVoucher: SignLinkInfo | null };
   chains: { statement: ChainState | null; openVoucher: ChainState | null };

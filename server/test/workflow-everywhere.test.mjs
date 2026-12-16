@@ -311,6 +311,62 @@ test('vouchers: the manager link stays available during the chain, creating it c
   eq(c.ok('cus.voucher.get', { id: cu.openVoucherId }, c.T.huda).voucher.status, 'active');
 });
 
+test('custody request: a link for the current approver decides their chain step, and the custody opens with their drawn signature', () => {
+  const c = setup();
+  c.ok('users.setRoles', { id: c.U.huda, roles: { attendance: 'hr', hr: 'hr', custody: 'accountant' } }, c.A);
+  c.ok('users.setRoles', { id: c.U.ahmad, roles: { custody: 'holder' } }, c.A);
+  c.ok('users.setRoles', { id: c.U.sara, roles: { custody: 'holder' } }, c.A);
+  c.ok('settings.update', { company: { name: 'كي ام كي', managerUserId: c.U.sara } }, c.A);
+  const both = c.sysTpl('المحاسب ثم المدير', [{ name: 'المحاسب', kind: 'approve', assignee: { type: 'user', id: c.U.huda } }, { name: 'مدير الشركة', kind: 'approve', assignee: { type: 'company_manager' } }]);
+  c.ok('wf.binding.save', { requestType: 'cus.request', templateId: both.id }, c.A);
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+  const r = c.ok('cus.request.create', { amount: '100', reason: 'مشتريات' }, c.T.ahmad);
+  c.ok('inbox.decide', { kind: 'wf.step', id: r.wfInstanceId, approve: true }, c.T.huda);
+  eq(c.fail('cus.sign.create', { kind: 'request', id: r.id }, c.T.ahmad).code, 'FORBIDDEN', 'the holder cannot send it');
+  const first = c.ok('cus.sign.create', { kind: 'request', id: r.id }, c.T.huda);
+  const link = c.ok('cus.sign.create', { kind: 'request', id: r.id }, c.A);
+  eq([first.managerName, link.managerName], ['سارة', 'سارة'], 'sent to the step owner');
+  eq(c.fail('cus.sign.view', { token: first.token }).code, 'REVOKED');
+  const v = c.ok('cus.sign.view', { token: link.token });
+  eq([v.kind, v.doc.stepName, v.doc.amount], ['request', 'مدير الشركة', 100000]);
+  eq(c.ok('cus.request.list', {}, c.T.huda)[0].signLink.status, 'open');
+  c.ok('cus.sign.submit', { token: link.token, data: png });
+  eq(c.fail('cus.sign.view', { token: link.token }).code, 'USED');
+
+  const wf = c.ok('wf.get', { instanceId: r.wfInstanceId }, c.A).chain;
+  eq(wf.status, 'approved', 'the chain completed');
+  const home = c.ok('cus.home', {}, c.T.ahmad);
+  eq([home.myRequest.status, home.myCustody.stage], ['approved', 'disbursing'], 'the custody opened with its voucher signed');
+  const mgr = c.ok('cus.voucher.get', { id: home.myCustody.openVoucherId }, c.T.huda).signs.find((s) => s.label === 'المدير');
+  eq([mgr.name, mgr.image], ['سارة', png], 'printed with the name of the approver and the drawn signature');
+  const step = wf.steps.find((s) => s.name === 'مدير الشركة');
+  eq([step.status, step.actedByName, step.note], ['done', 'سارة', 'اعتُمد عبر رابط التوقيع'], 'the decision is in her step');
+});
+
+test('custody request: the link is void once the step is decided in the system, and a rejection through it rejects the request', () => {
+  const c = setup();
+  c.ok('users.setRoles', { id: c.U.huda, roles: { attendance: 'hr', hr: 'hr', custody: 'accountant' } }, c.A);
+  c.ok('users.setRoles', { id: c.U.ahmad, roles: { custody: 'holder' } }, c.A);
+  c.ok('settings.update', { company: { name: 'كي ام كي', managerUserId: c.U.sara } }, c.A);
+  const mgr = c.sysTpl('المدير', [{ name: 'مدير الشركة', kind: 'approve', assignee: { type: 'company_manager' } }, { name: 'المحاسب', kind: 'approve', assignee: { type: 'user', id: c.U.huda } }]);
+  c.ok('wf.binding.save', { requestType: 'cus.request', templateId: mgr.id }, c.A);
+
+  const r = c.ok('cus.request.create', { amount: '50' }, c.T.ahmad);
+  const link = c.ok('cus.sign.create', { kind: 'request', id: r.id }, c.T.huda);
+  c.ok('inbox.decide', { kind: 'wf.step', id: r.wfInstanceId, approve: true }, c.T.sara);
+  eq(c.fail('cus.sign.view', { token: link.token }).code, 'NOT_SIGNABLE', 'decided in the system');
+  truthy(c.fail('cus.sign.submit', { token: link.token, data: 'x' }).message.length > 0);
+
+  c.ok('wf.cancel', { instanceId: r.wfInstanceId, note: 'تجربة' }, c.T.huda);
+  const r2 = c.ok('cus.request.create', { amount: '60' }, c.T.ahmad);
+  const l2 = c.ok('cus.sign.create', { kind: 'request', id: r2.id }, c.T.huda);
+  c.ok('cus.sign.reject', { token: l2.token, reason: 'المبلغ كبير' });
+  const got = c.ok('cus.request.list', {}, c.T.ahmad).find((x) => x.id === r2.id);
+  eq([got.status, got.rejectReason], ['rejected', 'المبلغ كبير']);
+  eq(c.ok('wf.get', { instanceId: r2.wfInstanceId }, c.A).chain.status, 'rejected');
+});
+
 test('custody close statement: an accountant who owns the custody gets the manager link only', () => {
   const c = setup();
   c.ok('users.setRoles', { id: c.U.huda, roles: { attendance: 'hr', hr: 'hr', custody: 'accountant' } }, c.A);

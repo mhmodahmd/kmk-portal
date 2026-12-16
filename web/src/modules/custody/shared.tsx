@@ -348,7 +348,7 @@ export function VoucherFormDialog({ open, onClose, request }: { open: boolean; o
 }
 
 // ───────── توقيع الإدارة: رابط للمدير أو تأكيد التوقيع الورقي ─────────
-export function SignActions({ kind, id, info, chain, onDone, linkOnly }: { kind: 'voucher' | 'statement'; id: string; info: SignLinkInfo | null; chain?: ChainState | null; onDone?: () => void; linkOnly?: boolean }) {
+export function SignActions({ kind, id, info, chain, onDone, linkOnly }: { kind: 'voucher' | 'statement' | 'request'; id: string; info: SignLinkInfo | null; chain?: ChainState | null; onDone?: () => void; linkOnly?: boolean }) {
   const toast = useToast();
   const toChain = useAction<{ kind: string; id: string }, { instanceId: string }>('cus.chain.start', { invalidate: ['cus.get', 'cus.list', 'cus.home', 'cus.voucher.list'], success: tr("أُرسل للسلسلة الإجرائية"), silentError: true, onSuccess: () => onDone?.() });
   const liveWf = chain?.wf && (chain.wf.status === 'running' || chain.wf.status === 'returned') ? chain.wf : null;
@@ -357,10 +357,12 @@ export function SignActions({ kind, id, info, chain, onDone, linkOnly }: { kind:
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const create = useAction<Record<string, unknown>, { token: string; label: string; amount: number; expiresAt: string; managerName: string; phone: string }>('cus.sign.create', {
-    invalidate: ['cus.get', 'cus.voucher.list'], silentError: true,
+    invalidate: ['cus.get', 'cus.voucher.list', 'cus.request.list'], silentError: true,
     onSuccess: (r) => {
       const url = location.origin + location.pathname + '#/sign/' + r.token;
-      const text = tr("السلام عليكم {0}،\n{1} بمبلغ {2} اعتمده المحاسب وبانتظار اعتمادكم:\n{3}\nالرابط صالح حتى {4}", r.managerName, r.label, kwd(r.amount), url, formatDateTime(r.expiresAt));
+      const text = kind === 'request'
+        ? tr("السلام عليكم {0}،\n{1} بمبلغ {2} بانتظار اعتمادكم:\n{3}\nالرابط صالح حتى {4}", r.managerName, r.label, kwd(r.amount), url, formatDateTime(r.expiresAt))
+        : tr("السلام عليكم {0}،\n{1} بمبلغ {2} اعتمده المحاسب وبانتظار اعتمادكم:\n{3}\nالرابط صالح حتى {4}", r.managerName, r.label, kwd(r.amount), url, formatDateTime(r.expiresAt));
       setLink({ url, text, wa: 'https://wa.me/' + (r.phone || '') + '?text=' + encodeURIComponent(text) });
       onDone?.();
     }
@@ -380,7 +382,7 @@ export function SignActions({ kind, id, info, chain, onDone, linkOnly }: { kind:
     } catch (e) { setError(e instanceof Error ? e.message : tr("تعذّر رفع الملف.")); }
     finally { setUpBusy(false); }
   };
-  const statusText: Record<SignLinkInfo['status'], string> = { open: tr("أُرسل رابط التوقيع للمدير"), expired: tr("انتهت صلاحية آخر رابط"), signed: tr("وقّع المدير"), rejected: tr("رفض المدير"), revoked: tr("أُبطل الرابط") };
+  const statusText: Record<SignLinkInfo['status'], string> = { open: kind === 'request' && info ? tr("أُرسل رابط التوقيع إلى {0}", info.managerName) : tr("أُرسل رابط التوقيع للمدير"), expired: tr("انتهت صلاحية آخر رابط"), signed: tr("وقّع المدير"), rejected: tr("رفض المدير"), revoked: tr("أُبطل الرابط") };
   // رابط المدير يبقى متاحاً والسلسلة جارية، وإنشاؤه يلغيها (docs/09)
   return (
     <div className="flex flex-col gap-2">

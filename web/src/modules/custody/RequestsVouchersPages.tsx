@@ -26,6 +26,8 @@ export function CusRequestsPage() {
   const q = useApi<CusRequest[]>('cus.request.list', {});
   const [opening, setOpening] = useState<CusRequest | null>(null);
   const [rejecting, setRejecting] = useState<CusRequest | null>(null);
+  const [linkId, setLinkId] = useState('');
+  const linking = (q.data || []).find((r) => r.id === linkId) || null;
   const reject = useAction('cus.request.reject', { invalidate: ['cus.request.list', 'cus.home'], success: tr("رُفض الطلب"), silentError: true });
   const cancel = useAction('cus.request.cancel', { invalidate: ['cus.request.list', 'cus.home'], success: tr("أُلغي الطلب") });
   const openApproved = useAction<{ id: string }>('cus.request.openApproved', { invalidate: ['cus.request.list', 'cus.home', 'cus.list'], success: tr("فُتحت العهدة") });
@@ -47,9 +49,24 @@ export function CusRequestsPage() {
           </> : staff && r.status === 'pending' ? (r.userId && r.userId === user?.id ? <span className="text-[13px] text-muted">{tr("طلبك أنت: يفتحه محاسب آخر")}</span> : <>
             <Button size="sm" variant="primary" icon="check" disabled={!!r.activeCustodyId} onClick={() => setOpening(r)}>{tr("فتح العهدة")}</Button>
             <Button size="sm" variant="danger-outline" icon="x" onClick={() => setRejecting(r)}>{tr("رفض")}</Button>
-          </>) : !staff && (r.status === 'pending' || r.status === 'in_chain' || r.status === 'returned') ? <Button size="sm" variant="ghost" loading={cancel.isPending} onClick={() => cancel.mutate({ id: r.id })}>{tr("إلغاء الطلب")}</Button> : null} />
+          </>) : staff && r.status === 'in_chain' && r.wf?.status === 'running' ? (
+            // مرحلة الاعتماد الحالية في السلسلة: رابط لمسؤولها يعتمد به بلا حساب (docs/09)
+            <Button size="sm" variant="secondary" icon="key" onClick={() => setLinkId(r.id)}>{tr("رابط المدير")}</Button>
+          ) : !staff && (r.status === 'pending' || r.status === 'in_chain' || r.status === 'returned') ? <Button size="sm" variant="ghost" loading={cancel.isPending} onClick={() => cancel.mutate({ id: r.id })}>{tr("إلغاء الطلب")}</Button> : null} />
       ))}
       <OpenCustodyDialog open={!!opening} onClose={() => setOpening(null)} preset={opening ? { employeeId: opening.employeeId, amount: opening.amount, requestId: opening.id } : undefined} />
+      <Dialog open={!!linking} onClose={() => setLinkId('')} title={tr("رابط اعتماد طلب العهدة")}>
+        {linking && (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-0.5 rounded-lg bg-chip px-3 py-2.5">
+              <b>{linking.employeeName} · <Money fils={linking.amount} /></b>
+              {linking.wf && <RequestSteps wf={linking.wf} />}
+            </div>
+            <p className="m-0 text-[13px] text-muted">{tr("الرابط لمسؤول مرحلة الاعتماد الحالية في السلسلة. يفتحه بلا حساب ويوقّع أو يرفض، فيُسجَّل قراره في مرحلته وتكمل السلسلة.")}</p>
+            <SignActions kind="request" id={linking.id} info={linking.signLink} linkOnly />
+          </div>
+        )}
+      </Dialog>
       <ReasonDialog open={!!rejecting} onClose={() => setRejecting(null)} title={tr("رفض طلب العهدة")} label={tr("سبب الرفض")} confirmLabel={tr("رفض")} danger
         onConfirm={(reason) => reject.mutateAsync({ id: rejecting!.id, reason })} />
     </Card>

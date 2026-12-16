@@ -85,7 +85,7 @@
 | **Expenses** | custodyId, entryType (expense/receipt), date, category, project, description, amount, docType, noAttachmentReason, vendor, invoiceNo, paymentMethod, attachmentIds, reviewNote |
 | **Attachments** | custodyId, expenseId, fileName, driveFileId, url, mimeType, fileSize (الملفات القديمة باقية على Drive حساب kw2kmk) |
 | **Vouchers** | type (payment/receipt), number (`PV-2026-0001`/`RV-…`), date, custodyId, partyName, amount, amountInWords, reason, paymentMethod, status (requested/active/rejected/cancelled), approvedBy, signedAt/By/Note, mgrSignId, requestedBy… (ينتقل إلى المالية لاحقاً) |
-| **SignLinks** | kind (voucher/statement), targetId, tokenHash (بصمة الرابط فقط), managerName, expiresAt, status, signatureData (صورة توقيع المدير) |
+| **SignLinks** | kind (voucher/statement/request), targetId, stepId و actorId (للطلب: مرحلة السلسلة ومسؤولها), tokenHash (بصمة الرابط فقط), managerName, expiresAt, status, signatureData (صورة توقيع المدير) |
 | **Signatures** | userId, data (صورة توقيع المستخدم للمطبوعات) |
 | **Requests** | employeeId, amount, reason, status, custodyId, handledBy, handledAt, rejectReason |
 | **Categories · DocTypes · Projects** | name, active, sortOrder (والمشاريع: type project/debt). تنتقل المشاريع إلى النواة مع المهام |

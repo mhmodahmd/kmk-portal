@@ -49,7 +49,7 @@ var CUS_SCHEMA = {
   SignLinks: [
     ['id', 'text'], ['kind', 'text'], ['targetId', 'text'], ['tokenHash', 'text'], ['managerName', 'text'], ['createdBy', 'text'],
     ['createdAt', 'ts'], ['expiresAt', 'ts'], ['status', 'text'], ['actedAt', 'ts'], ['signatureFileId', 'text'],
-    ['signatureData', 'text'], ['rejectReason', 'text']
+    ['signatureData', 'text'], ['rejectReason', 'text'], ['stepId', 'text'], ['actorId', 'text']
   ],
   Signatures: [['id', 'text'], ['userId', 'text'], ['data', 'text'], ['updatedAt', 'ts']],
   Requests: [
@@ -74,6 +74,8 @@ var CUS = {
   PAY: { cash: 'نقدي', cheque: 'شيك', transfer: 'تحويل' },
   PROJECT_TYPES: { project: 'مشروع', debt: 'مديونية شخصية' },
   SIGN_KINDS: { voucher: 'سند', statement: 'كشف تسوية' },
+  // ما يُرسل له رابط: المستندات أعلاه، وطلب العهدة (مرحلة اعتماد في سلسلته)
+  LINK_KINDS: { voucher: 'سند', statement: 'كشف تسوية', request: 'طلب عهدة' },
   SIGN_DAYS: 3,
   MANAGER: 'manager',
   IMPORT: 'import',
@@ -336,6 +338,8 @@ var Custody = {
         correct: sup,
         confirmReceipt: c.status === 'open' && Custody.stage_(c) === 'disbursing' && owner,
         signOpen: staffOther && awaitingOpen && pv.status === 'signing',
+        // رابط المدير وحده لسند الصرف: للمحاسب ومدير النظام ولو كان صاحب العهدة
+        openVoucherLink: staff && awaitingOpen && pv.status === 'signing',
         approveOpen: staff && awaitingOpen && pv.status === 'requested' && !Vouchers.approveBlock_(ctx, pv),
         signStatement: staffOther && c.status === 'signing',
         // رابط المدير وحده (بلا توقيع ورقي ولا رفع): للمحاسب ومدير النظام ولو كان صاحب العهدة، فالموقّع هو المدير
@@ -1371,7 +1375,8 @@ var Requests = {
       userId: m.emps[r.employeeId] ? m.emps[r.employeeId].userId || '' : '',
       handledByName: Custody.userName_(m, r.handledBy), handledAt: r.handledAt, rejectReason: r.rejectReason, createdAt: r.createdAt,
       activeCustodyId: active ? active.id : '',
-      wfInstanceId: r.wfInstanceId || '', wf: r.wfInstanceId ? Workflow.summaryFor_('cus.request', r.id) : null
+      wfInstanceId: r.wfInstanceId || '', wf: r.wfInstanceId ? Workflow.summaryFor_('cus.request', r.id) : null,
+      signLink: r.wfInstanceId ? Sign.info_('request', r.id, m) : null
     };
   },
 
@@ -1767,7 +1772,10 @@ var Vouchers = {
     boxes.push({ label: v.type === 'payment' ? 'المستلم' : 'الدافع', name: v.partyName, image: v.payerUserId ? Custody.signatureOf_(v.payerUserId) : receiver });
     boxes.push({ label: 'المحاسب', name: view.approvedByName, image: view.approved ? Custody.signatureOf_(view.approvedBy) : '' });
     var link = v.mgrSignId ? m.links[v.mgrSignId] : null;
-    boxes.push(v.wfInstanceId && v.signedBy && v.signedBy !== CUS.MANAGER ? Object.assign({ label: 'المدير' }, Custody.chainSigner_(v.signedBy, m))
+    var chainSigner = v.wfInstanceId && v.signedBy && v.signedBy !== CUS.MANAGER ? Custody.chainSigner_(v.signedBy, m) : null;
+    // من اعتمد في السلسلة عبر رابط طلب العهدة: توقيعه المرسوم إن لم يكن له توقيع محفوظ
+    if (chainSigner && !chainSigner.image && link) chainSigner.image = Custody.managerImage_(link);
+    boxes.push(chainSigner ? Object.assign({ label: 'المدير' }, chainSigner)
       : { label: 'المدير', name: link ? link.managerName : Custody.settings_().managerName, image: Custody.managerImage_(link) });
     return { company: Settings.company_(), voucher: view, signs: boxes };
   }
@@ -1778,6 +1786,11 @@ var Sign = {
   hash_: function (token) { return sha256Hex_('sign:' + token); },
 
   target_: function (kind, id) {
+    if (kind === 'request') {
+      var r = Db.getOrThrow('custody', 'Requests', id, 'الطلب');
+      var re = Db.get('core', 'Employees', r.employeeId);
+      return { kind: kind, id: r.id, request: r, label: 'طلب عهدة ' + (re ? re.fullName : ''), amount: r.amount };
+    }
     if (kind === 'voucher') {
       var v = Db.getOrThrow('custody', 'Vouchers', id, 'السند');
       return { kind: kind, id: v.id, voucher: v, label: 'سند ' + CUS.V_TYPES[v.type] + ' ' + (v.number || ''), amount: v.amount };
@@ -1788,6 +1801,12 @@ var Sign = {
   },
 
   error_: function (t) {
+    if (t.kind === 'request') {
+      var inst = Workflow.liveOf_(t.request.wfInstanceId);
+      if (!inst || t.request.status !== 'in_chain') return 'الطلب ليس بانتظار اعتماد في السلسلة';
+      if (inst.status !== 'running') return 'الطلب معاد لصاحبه للتعديل';
+      return '';
+    }
     if (t.kind === 'voucher') {
       if (t.voucher.status === 'cancelled') return 'السند ملغي';
       if (t.voucher.status === 'rejected') return 'طلب السند مرفوض';
@@ -1814,17 +1833,24 @@ var Sign = {
   /** رابط جديد للمدير (يُبطل السابق لنفس المستند). الواجهة تبني الرابط من الرمز */
   create: function (ctx, p) {
     p = p || {};
-    var kind = Custody.enum_(p.kind, CUS.SIGN_KINDS, 'نوع المستند');
+    var kind = Custody.enum_(p.kind, CUS.LINK_KINDS, 'نوع المستند');
     var t = Sign.target_(kind, p.id);
     var err = Sign.error_(t);
     if (err) throw appError(err + '، لا يُرسل للتوقيع.');
-    if (kind === 'voucher' && Workflow.liveOf_(t.voucher.wfInstanceId)) throw appError('المستند في سلسلة اعتماد داخل النظام، والقرار من صفحة السلسلة.');
-    // كشف الإقفال (docs/09): الرابط يحل محل السلسلة الجارية، فتُلغى حتى لا يتكرر الاعتماد
-    if (kind === 'statement' && Workflow.liveOf_(t.custody.closeWfInstanceId)) {
-      Workflow.cancelFor_(ctx, t.custody.closeWfInstanceId, 'أُرسل رابط توقيع المدير بدل السلسلة');
-    }
     var cfg = Custody.settings_();
-    var managerName = cfg.managerName || 'المدير';
+    var managerName = cfg.managerName || 'المدير', phone = cfg.managerPhone, step = null, actor = null;
+    if (kind === 'request') {
+      // طلب العهدة (docs/09): الرابط لمسؤول مرحلة الاعتماد الحالية، والسلسلة تبقى
+      var pick = Sign.requestStep_(t.request);
+      step = pick.step; actor = pick.actor;
+      managerName = actor.fullName;
+      var ae = Staff.all_().filter(function (e) { return e.userId === actor.id; })[0];
+      phone = (ae && ae.phone) || (Settings.company_().managerUserId === actor.id ? cfg.managerPhone : '');
+    } else {
+      // السند وكشف الإقفال (docs/09): الرابط يحل محل السلسلة الجارية، فتُلغى حتى لا يتكرر الاعتماد
+      var wfId = kind === 'voucher' ? t.voucher.wfInstanceId : t.custody.closeWfInstanceId;
+      if (Workflow.liveOf_(wfId)) Workflow.cancelFor_(ctx, wfId, 'أُرسل رابط توقيع المدير بدل السلسلة');
+    }
     var token = randomToken_();
     var expiresAt = new Date(Date.now() + CUS.SIGN_DAYS * 86400000).toISOString();
     withLock(function () {
@@ -1832,11 +1858,36 @@ var Sign = {
         .forEach(function (l) { Db.update('custody', 'SignLinks', l.id, { status: 'revoked' }); });
       Db.insert('custody', 'SignLinks', {
         kind: kind, targetId: t.id, tokenHash: Sign.hash_(token), managerName: managerName, createdBy: ctx.user.id,
-        createdAt: nowIso(), expiresAt: expiresAt, status: 'open'
+        createdAt: nowIso(), expiresAt: expiresAt, status: 'open', stepId: step ? step.id : '', actorId: actor ? actor.id : ''
       });
     });
-    Audit.log(ctx.user, 'custody', 'sign.send', kind === 'voucher' ? 'Voucher' : 'Custody', t.id, { label: t.label, to: managerName });
-    return { token: token, label: t.label, amount: t.amount, expiresAt: expiresAt, managerName: managerName, phone: cfg.managerPhone };
+    Audit.log(ctx.user, 'custody', 'sign.send', Sign.entity_(kind), t.id, { label: t.label, to: managerName });
+    return { token: token, label: t.label, amount: t.amount, expiresAt: expiresAt, managerName: managerName, phone: phone };
+  },
+
+  entity_: function (kind) { return kind === 'voucher' ? 'Voucher' : kind === 'request' ? 'Request' : 'Custody'; },
+
+  /** مرحلة الاعتماد الحالية في سلسلة الطلب ومسؤولها الذي لم يعتمد بعد */
+  requestStep_: function (r) {
+    var inst = Workflow.liveOf_(r.wfInstanceId);
+    var steps = inst ? Workflow.currentSteps_(inst).filter(function (s) { return (s.config || {}).kind === 'approve' && !s.asking; }) : [];
+    for (var i = 0; i < steps.length; i++) {
+      var ids = (steps[i].assignees || []).filter(function (a) { return (steps[i].approvals || []).indexOf(a) < 0 && a !== r.createdBy; });
+      var u = ids.length ? Db.get('core', 'Users', ids[0]) : null;
+      if (u && u.active) return { inst: inst, step: steps[i], actor: u };
+    }
+    throw appError('لا توجد في السلسلة مرحلة اعتماد حالية لها مسؤول يُرسل له رابط.');
+  },
+
+  /** رابط الطلب صالح ما دامت مرحلته الحالية ومسؤولها كما أُرسل */
+  requestLinkStep_: function (l, r) {
+    var inst = Workflow.liveOf_(r.wfInstanceId);
+    var step = inst && inst.status === 'running' ? Workflow.currentSteps_(inst).filter(function (s) { return s.id === l.stepId; })[0] : null;
+    var actor = Db.get('core', 'Users', l.actorId);
+    if (!step || !actor || !actor.active || (step.assignees || []).indexOf(l.actorId) < 0 || (step.approvals || []).indexOf(l.actorId) >= 0) {
+      throw appError('تغيّرت مرحلة الطلب في السلسلة، لا حاجة لقرارك على هذا الرابط.', 'NOT_SIGNABLE');
+    }
+    return { inst: inst, step: step, actor: actor, ctx: { user: actor, roles: Permissions.rolesOf(actor.id), token: '' } };
   },
 
   byToken_: function (token) {
@@ -1859,8 +1910,12 @@ var Sign = {
     var err = Sign.error_(t);
     if (err) throw appError(err + '، لا حاجة لتوقيعك على هذا الرابط.', 'NOT_SIGNABLE');
     var sys = { user: { id: '', isSuperAdmin: true }, roles: {} };
-    var doc = l.kind === 'voucher' ? Vouchers.get(sys, { id: t.id }) : Custody.statement(sys, { id: t.id });
-    return { kind: l.kind, kindLabel: CUS.SIGN_KINDS[l.kind], title: t.label, amount: t.amount, managerName: l.managerName, expiresAt: l.expiresAt, doc: doc };
+    var doc;
+    if (l.kind === 'request') {
+      var rs = Sign.requestLinkStep_(l, t.request);
+      doc = Object.assign(Requests.view_(t.request, Custody.maps_()), { amountInWords: Vouchers.amountInWords_(t.request.amount), stepName: rs.step.name });
+    } else doc = l.kind === 'voucher' ? Vouchers.get(sys, { id: t.id }) : Custody.statement(sys, { id: t.id });
+    return { kind: l.kind, kindLabel: CUS.LINK_KINDS[l.kind], title: t.label, amount: t.amount, managerName: l.managerName, expiresAt: l.expiresAt, doc: doc };
   },
 
   submit: function (ctx, p) {
@@ -1872,6 +1927,17 @@ var Sign = {
       var err = Sign.error_(t);
       if (err) throw appError(err + '.', 'NOT_SIGNABLE');
       var now = nowIso();
+      if (t.kind === 'request') {
+        // القرار في مرحلته باسم مسؤولها، ثم تكمل السلسلة كالمعتاد (قد تفتح العهدة بسند صرفها)
+        var rs = Sign.requestLinkStep_(l, t.request);
+        Workflow.act(rs.ctx, { instanceId: rs.inst.id, stepId: rs.step.id, action: 'approve', note: 'اعتُمد عبر رابط التوقيع' });
+        Db.update('custody', 'SignLinks', l.id, { status: 'signed', actedAt: now, signatureData: data });
+        var r2 = Db.get('custody', 'Requests', t.id), c2 = r2.custodyId ? Db.get('custody', 'Custodies', r2.custodyId) : null;
+        var pv2 = c2 && c2.openVoucherId ? Db.get('custody', 'Vouchers', c2.openVoucherId) : null;
+        // توقيعه المرسوم يُطبع على سند الصرف الذي وقّعه في السلسلة
+        if (pv2 && pv2.signedBy === rs.actor.id) Db.update('custody', 'Vouchers', pv2.id, { mgrSignId: l.id });
+        return { link: l, target: t, actor: rs.actor };
+      }
       Db.update('custody', 'SignLinks', l.id, { status: 'signed', actedAt: now, signatureData: data });
       if (t.kind === 'voucher') {
         Db.update('custody', 'Vouchers', t.id, { mgrSignId: l.id, signedAt: now, signedBy: CUS.MANAGER, status: 'active' });
@@ -1881,7 +1947,8 @@ var Sign = {
       }
       return { link: l, target: t };
     });
-    Audit.log({ id: CUS.MANAGER, fullName: res.link.managerName }, 'custody', 'sign.manager', res.target.kind === 'voucher' ? 'Voucher' : 'Custody', res.target.id, { label: res.target.label });
+    Audit.log(res.actor || { id: CUS.MANAGER, fullName: res.link.managerName }, 'custody', 'sign.manager', Sign.entity_(res.target.kind), res.target.id, { label: res.target.label });
+    if (res.target.kind === 'request') return { title: res.target.label, message: 'تم اعتماد ' + res.target.label + '، شكراً لك.' };
     var msg = res.target.kind === 'voucher' ? 'تم اعتماد ' + res.target.label + ' وأصبح سارياً، شكراً لك.' : 'تم التوقيع على ' + res.target.label + '، شكراً لك.';
     return { title: res.target.label, message: msg };
   },
@@ -1894,10 +1961,16 @@ var Sign = {
       var t = Sign.target_(l.kind, l.targetId);
       var err = Sign.error_(t);
       if (err) throw appError(err + '.', 'NOT_SIGNABLE');
+      var actor = null;
+      if (t.kind === 'request') {
+        var rs = Sign.requestLinkStep_(l, t.request);
+        Workflow.act(rs.ctx, { instanceId: rs.inst.id, stepId: rs.step.id, action: 'reject', note: reason });
+        actor = rs.actor;
+      }
       Db.update('custody', 'SignLinks', l.id, { status: 'rejected', actedAt: nowIso(), rejectReason: reason });
-      return { link: l, target: t };
+      return { link: l, target: t, actor: actor };
     });
-    Audit.log({ id: CUS.MANAGER, fullName: res.link.managerName }, 'custody', 'sign.managerReject', res.target.kind === 'voucher' ? 'Voucher' : 'Custody', res.target.id, { label: res.target.label, reason: reason });
-    return { title: res.target.label, message: 'تم إرسال الرفض وسببه إلى المحاسب.' };
+    Audit.log(res.actor || { id: CUS.MANAGER, fullName: res.link.managerName }, 'custody', 'sign.managerReject', Sign.entity_(res.target.kind), res.target.id, { label: res.target.label, reason: reason });
+    return { title: res.target.label, message: res.target.kind === 'request' ? 'تم إرسال الرفض وسببه.' : 'تم إرسال الرفض وسببه إلى المحاسب.' };
   }
 };

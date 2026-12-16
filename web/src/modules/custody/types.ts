@@ -45,7 +45,7 @@ export interface VoucherView {
 
 export interface CustodyDetail {
   custody: CustodyView; requestReason: string; stages: StageStep[]; expenses: ExpenseView[]; vouchers: VoucherView[];
-  can: { edit: boolean; requestClose: boolean; review: boolean; note: boolean; correct: boolean; confirmReceipt: boolean; signOpen: boolean; approveOpen: boolean; signStatement: boolean; statementLink: boolean; delete: boolean };
+  can: { edit: boolean; requestClose: boolean; review: boolean; note: boolean; correct: boolean; confirmReceipt: boolean; signOpen: boolean; openVoucherLink: boolean; approveOpen: boolean; signStatement: boolean; statementLink: boolean; delete: boolean };
   openVoucherStatus: '' | VoucherView['status']; companyAccountantName: string;
   signLinks: { statement: SignLinkInfo | null; openVoucher: SignLinkInfo | null };
   chains: { statement: ChainState | null; openVoucher: ChainState | null };
@@ -57,7 +57,7 @@ export interface ChainState { wf: ChainBrief | null; canStart: boolean }
 export interface CusRequest {
   id: string; employeeId: string; employeeName: string; amount: number; reason: string; status: 'pending' | 'accountant' | 'signing' | 'approved' | 'rejected' | 'cancelled' | 'in_chain' | 'returned';
   statusLabel: string; custodyId: string; handledByName: string; handledAt: string; rejectReason: string; createdAt: string; activeCustodyId: string;
-  wfInstanceId: string; wf: ChainBrief | null; userId: string;
+  wfInstanceId: string; wf: ChainBrief | null; userId: string; signLink: SignLinkInfo | null;
 }
 
 export interface Lookups {

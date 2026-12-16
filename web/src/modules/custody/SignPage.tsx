@@ -11,8 +11,26 @@ import { Segmented } from '../../ui/Controls';
 import { StatementDocument, VoucherDocument } from './Documents';
 import { kwd } from './shared';
 import type { StatementDoc, VoucherDoc } from './types';
+import type { ChainBrief } from '../../ui/Timeline';
 
-interface SignViewData { kind: 'voucher' | 'statement'; kindLabel: string; title: string; amount: number; managerName: string; expiresAt: string; doc: VoucherDoc | StatementDoc }
+interface RequestDoc { employeeName: string; amount: number; amountInWords: string; reason: string; createdAt: string; stepName: string; wf: ChainBrief | null }
+interface SignViewData { kind: 'voucher' | 'statement' | 'request'; kindLabel: string; title: string; amount: number; managerName: string; expiresAt: string; doc: VoucherDoc | StatementDoc | RequestDoc }
+
+/** طلب العهدة كما يراه المعتمد: المبلغ والسبب ومراحل السلسلة */
+function RequestDocument({ doc }: { doc: RequestDoc }) {
+  return (
+    <div className="flex flex-col gap-3 bg-surface p-4">
+      <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
+        <dt className="text-muted">{tr("مقدّم الطلب")}</dt><dd className="m-0 font-semibold">{doc.employeeName}</dd>
+        <dt className="text-muted">{tr("المبلغ")}</dt><dd className="m-0"><span className="font-semibold num">{kwd(doc.amount)}</span><div className="text-[13px] text-muted">{doc.amountInWords}</div></dd>
+        {doc.reason && <><dt className="text-muted">{tr("السبب")}</dt><dd className="m-0">{doc.reason}</dd></>}
+        <dt className="text-muted">{tr("تاريخ الطلب")}</dt><dd className="m-0 num">{formatDateTime(doc.createdAt)}</dd>
+        <dt className="text-muted">{tr("مرحلتك")}</dt><dd className="m-0">{doc.stepName}</dd>
+      </dl>
+      {doc.wf && <div className="text-[13px] text-muted">{tr("مراحل الاعتماد: {0} من {1}", doc.wf.done, doc.wf.total)}</div>}
+    </div>
+  );
+}
 
 /** صفحة اعتماد المدير (بلا حساب): الرمز السرّي في الرابط هو الصلاحية. يرسم توقيعه أو يرفع صورته، والرابط يُغلق بعد التوقيع */
 export default function SignPage({ token }: { token: string }) {
@@ -45,10 +63,10 @@ export default function SignPage({ token }: { token: string }) {
             <Card className="flex flex-col gap-1">
               <h1 className="m-0 text-[20px] font-bold">{q.data.title}</h1>
               <span className="text-muted">{tr("بمبلغ {0} · بانتظار اعتماد {1} · الرابط صالح حتى {2}", kwd(q.data.amount), q.data.managerName, formatDateTime(q.data.expiresAt))}</span>
-              <span className="text-[13px] text-muted">{tr("اعتمده المحاسب. بعد توقيعك يُغلق الرابط نهائياً.")}</span>
+              <span className="text-[13px] text-muted">{q.data.kind === 'request' ? tr("قرارك يُسجَّل في مرحلتك بالسلسلة باسمك، ويُغلق الرابط بعده نهائياً.") : tr("اعتمده المحاسب. بعد توقيعك يُغلق الرابط نهائياً.")}</span>
             </Card>
             <div className="overflow-x-auto rounded-xl border border-line">
-              {q.data.kind === 'voucher' ? <VoucherDocument doc={q.data.doc as VoucherDoc} /> : <StatementDocument doc={q.data.doc as StatementDoc} />}
+              {q.data.kind === 'request' ? <RequestDocument doc={q.data.doc as RequestDoc} /> : q.data.kind === 'voucher' ? <VoucherDocument doc={q.data.doc as VoucherDoc} /> : <StatementDocument doc={q.data.doc as StatementDoc} />}
             </div>
             <Card className="flex flex-col gap-3">
               {!rejecting ? (

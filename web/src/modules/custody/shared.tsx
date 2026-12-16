@@ -381,18 +381,12 @@ export function SignActions({ kind, id, info, chain, onDone, linkOnly }: { kind:
     finally { setUpBusy(false); }
   };
   const statusText: Record<SignLinkInfo['status'], string> = { open: tr("أُرسل رابط التوقيع للمدير"), expired: tr("انتهت صلاحية آخر رابط"), signed: tr("وقّع المدير"), rejected: tr("رفض المدير"), revoked: tr("أُبطل الرابط") };
-  // كشف الإقفال: يبقى رابط المدير متاحاً والسلسلة جارية، وإنشاؤه يلغيها (docs/09)
-  if (liveWf && kind !== 'statement') return (
-    <div className="flex flex-col gap-1">
-      <span className="text-[13px] text-muted">{tr("قرار الإدارة في السلسلة الإجرائية داخل النظام، ومن يعتمد يوقّع بتوقيعه المحفوظ.")}</span>
-      <RequestSteps wf={liveWf} />
-    </div>
-  );
+  // رابط المدير يبقى متاحاً والسلسلة جارية، وإنشاؤه يلغيها (docs/09)
   return (
     <div className="flex flex-col gap-2">
       {liveWf ? (
         <div className="flex flex-col gap-1">
-          <span className="text-[13px] text-muted">{tr("الكشف في السلسلة الإجرائية. إنشاء رابط المدير يلغي السلسلة الجارية ويصير القرار للرابط.")}</span>
+          <span className="text-[13px] text-muted">{tr("في السلسلة الإجرائية قرار جارٍ. إنشاء رابط المدير يلغي السلسلة ويصير القرار للرابط.")}</span>
           <RequestSteps wf={liveWf} />
         </div>
       ) : chain?.wf && <span className="flex flex-wrap items-center gap-2 text-[13px] text-muted">{tr("آخر سلسلة: {0}", chain.wf.statusLabel)}<RequestSteps wf={chain.wf} /></span>}

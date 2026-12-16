@@ -224,7 +224,6 @@ test('everywhere: custody — request through a chain, the opening voucher and t
   const pvId = g.custody.openVoucherId;
   eq(c.ok('wf.get', { instanceId: c.ok('cus.voucher.get', { id: pvId }, c.T.huda).voucher.chain.wf.instanceId }, c.A).chain.templateName, 'صرف عهدة', 'the opening voucher matched the rule');
   truthy(c.fail('cus.markSigned', { kind: 'voucher', id: pvId }, c.T.huda).message.includes('السلسلة'));
-  truthy(c.fail('cus.sign.create', { kind: 'voucher', id: pvId }, c.T.huda).message.includes('السلسلة'));
   c.ok('inbox.decide', { kind: 'wf.step', id: g.chains.openVoucher.wf.instanceId, approve: true }, c.A);
   g = c.ok('cus.get', { id: cu.id }, c.T.ahmad);
   eq(g.custody.stage, 'disbursing');
@@ -288,6 +287,28 @@ test('custody close statement: the manager link stays available during the chain
   eq([g.custody.status, g.signLinks.statement.status], ['closed', 'signed']);
   // لا رابط بعد الإغلاق
   truthy(c.fail('cus.sign.create', { kind: 'statement', id: cu.id }, c.T.huda).message.includes('مسبقاً'));
+});
+
+test('vouchers: the manager link stays available during the chain, creating it cancels the chain, and an owner accountant gets the link only', () => {
+  const c = setup();
+  c.ok('users.setRoles', { id: c.U.huda, roles: { attendance: 'hr', hr: 'hr', custody: 'accountant' } }, c.A);
+  c.ok('settings.update', { company: { name: 'كي ام كي', managerUserId: c.U.admin } }, c.A);
+  const top = c.sysTpl('الإدارة', [{ name: 'مدير الشركة', kind: 'approve', assignee: { type: 'company_manager' } }]);
+  c.ok('wf.binding.save', { requestType: 'cus.voucher', templateId: top.id }, c.A);
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+  // سند صرف عهدة المحاسبة نفسها: في سلسلته، وهي ترى زر الرابط وحده
+  const cu = c.ok('cus.open', { employeeId: c.emp.huda.id, amount: '100' }, c.A);
+  let g = c.ok('cus.get', { id: cu.id }, c.T.huda);
+  const inst = g.chains.openVoucher.wf.instanceId;
+  eq([g.chains.openVoucher.wf.status, g.can.signOpen, g.can.openVoucherLink], ['running', false, true]);
+  truthy(c.fail('cus.markSigned', { kind: 'voucher', id: cu.openVoucherId }, c.A).message.includes('السلسلة'), 'no paper signature during the chain');
+  const link = c.ok('cus.sign.create', { kind: 'voucher', id: cu.openVoucherId }, c.T.huda);
+  eq(c.ok('wf.get', { instanceId: inst }, c.A).chain.status, 'cancelled', 'the link replaced the chain');
+  c.ok('cus.sign.submit', { token: link.token, data: png });
+  g = c.ok('cus.get', { id: cu.id }, c.T.huda);
+  eq([g.custody.stage, g.signLinks.openVoucher.status, g.can.openVoucherLink], ['disbursing', 'signed', false]);
+  eq(c.ok('cus.voucher.get', { id: cu.openVoucherId }, c.T.huda).voucher.status, 'active');
 });
 
 test('custody close statement: an accountant who owns the custody gets the manager link only', () => {

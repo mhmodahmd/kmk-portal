@@ -89,10 +89,10 @@ export default function CustodyDetailPage() {
             {can.approveOpen && <Button variant="primary" icon="check" loading={approveOpen.isPending} onClick={() => approveOpen.mutate({ id: openVoucher.id })}>{tr("اعتماد المحاسب")}</Button>}
           </div>
         )}
-        {can.signOpen && openVoucher && (
+        {(can.signOpen || can.openVoucherLink) && openVoucher && (
           <div className="flex flex-col gap-2 rounded-lg border border-line p-3 no-print">
             <span className="font-semibold">{tr("سند الصرف {0} بانتظار موافقة الإدارة", openVoucher.number)}</span>
-            <SignActions kind="voucher" id={openVoucher.id} info={q.data.signLinks.openVoucher} chain={q.data.chains?.openVoucher} />
+            <SignActions kind="voucher" id={openVoucher.id} info={q.data.signLinks.openVoucher} chain={q.data.chains?.openVoucher} linkOnly={!can.signOpen} />
           </div>
         )}
         {(can.signStatement || can.statementLink) && (

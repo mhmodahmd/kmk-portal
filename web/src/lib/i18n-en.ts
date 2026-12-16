@@ -3035,7 +3035,7 @@ const EN: Record<string, string> = {
   "اعتماد الإدارة": "Management approval",
   "أُرسل للسلسلة الإجرائية": "Sent to the workflow chain",
   "قرار الإدارة في السلسلة الإجرائية داخل النظام، ومن يعتمد يوقّع بتوقيعه المحفوظ.": "Management decides in the workflow chain inside the system; the approver signs with their saved signature.",
-  "الكشف في السلسلة الإجرائية. إنشاء رابط المدير يلغي السلسلة الجارية ويصير القرار للرابط.": "The statement is in the workflow chain. Creating the manager link cancels the running chain, and the link decides.",
+  "في السلسلة الإجرائية قرار جارٍ. إنشاء رابط المدير يلغي السلسلة ويصير القرار للرابط.": "A decision is pending in the workflow chain. Creating the manager link cancels the chain, and the link decides.",
   "أُرسل رابط توقيع المدير بدل السلسلة": "Manager signing link sent instead of the chain",
   "آخر سلسلة: {0}": "Last chain: {0}",
   "إرسال للسلسلة الإجرائية": "Send to the workflow chain",

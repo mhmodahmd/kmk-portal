@@ -39,7 +39,7 @@ export interface SubDetail extends SubRow {
 export interface SubDashboard {
   today: string; lastMonth: string; counts: Record<Status, number>;
   coverage: { total: number; withContact: number; withMobile: number; withEmail: number; optOut: number; winback: number };
-  byPackage: { packageId: string; name: string; active: number; expiring: number; pending: number; lapsed: number }[];
+  byPackage: { packageId: string; name: string; enabled: boolean | null; active: number; expiring: number; pending: number; lapsed: number }[];
   renewal: { month: string; total: number; renewed: number; pending: number; lapsed: number; rate: number | null; final: boolean }[];
 }
 export interface Template { id: string; channel: 'whatsapp' | 'email'; channelLabel: string; kind: string; kindLabel: string; name: string; subject: string; body: string; active: boolean; sort: number }

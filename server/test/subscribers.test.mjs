@@ -55,6 +55,11 @@ test('subscribers: statuses follow the monthly statement — pending until the e
   eq(c.fail('sub.list', {}, c.T.ahmad).code, 'FORBIDDEN', 'a viewer sees numbers only');
   const d = c.ok('sub.dashboard', {}, c.T.ahmad);
   eq(d.counts, { active: 2, expiring: 1, pending: 1, lapsed: 1 });
+  truthy(d.byPackage.length && d.byPackage.every((p) => p.enabled === true), 'each package says whether it is enabled');
+  const off = d.byPackage[0].packageId;
+  c.srv.Db.update('platforms', 'Packages', off, { active: false });
+  eq(c.ok('sub.dashboard', {}, c.T.ahmad).byPackage.find((p) => p.packageId === off).enabled, false);
+  c.srv.Db.update('platforms', 'Packages', off, { active: true });
   eq(d.coverage, { total: 5, withContact: 5, withMobile: 4, withEmail: 2, optOut: 0, winback: 0 });
   eq(d.renewal.map((m) => [m.month, m.total, m.renewed, m.pending, m.lapsed, m.rate, m.final]), [['2026-10', 2, 1, 0, 1, 50, true], ['2026-11', 1, 0, 1, 0, 0, false]]);
   const list = c.ok('sub.list', {}, c.T.sara);

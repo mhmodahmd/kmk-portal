@@ -2418,6 +2418,7 @@ const EN: Record<string, string> = {
   "عدد الأفراد = المبلغ ÷ هذه القيمة": "People = amount ÷ this value",
   "نشطة": "Active",
   "موقوفة": "Stopped",
+  "مفعّلة": "Active",
   "عمليات الباقة التجريبية لا تُحسب في الإيراد.": "Test package payments are not counted as revenue.",
   "اعتُمد الشهر وقُفل": "Month approved and locked",
   "أُعيد فتح الشهر": "Month reopened",

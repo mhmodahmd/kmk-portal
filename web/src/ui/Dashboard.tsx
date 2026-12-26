@@ -87,7 +87,7 @@ export function StackBar({ items, total, label }: { items: Segment[]; total: num
   );
 }
 
-export interface BarRow { key: string; label: ReactNode; value: number; display?: ReactNode; sub?: ReactNode; tone?: 'accent' | 'ok' | 'warn' | 'bad'; to?: string }
+export interface BarRow { key: string; label: ReactNode; badge?: ReactNode; value: number; display?: ReactNode; sub?: ReactNode; tone?: 'accent' | 'ok' | 'warn' | 'bad'; to?: string }
 const BAR_TONE = { accent: 'bg-accent', ok: 'bg-ok', warn: 'bg-warn', bad: 'bg-bad-solid' };
 
 /** أعمدة أفقية بتسميات مباشرة؛ `display` لعرض القيمة بصيغة أخرى (مبلغ، نسبة) */
@@ -98,8 +98,9 @@ export function Bars({ rows, max: maxIn, empty = tr("لا بيانات") }: { ro
     <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
       {rows.map((r) => {
         const head = (
-          <span className="flex items-center gap-2 text-[13px]">
-            <span className="min-w-0 flex-1 truncate">{r.label}</span>
+          <span className={cx('flex items-center gap-2 text-[13px]', !!r.badge && 'flex-wrap')}>
+            {r.badge ? <span className="flex min-w-0 flex-1 basis-40 items-center gap-2"><span className="truncate">{r.label}</span>{r.badge}</span>
+              : <span className="min-w-0 flex-1 truncate">{r.label}</span>}
             {r.sub && <span className={cx('text-[12px]', r.tone === 'bad' ? 'font-semibold text-bad' : r.tone === 'warn' ? 'font-semibold text-warn' : 'text-muted')}>{r.sub}</span>}
             <b className="num">{r.display ?? r.value}</b>
           </span>

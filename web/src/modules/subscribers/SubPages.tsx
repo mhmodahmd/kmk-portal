@@ -77,7 +77,7 @@ export function SubOverviewPage() {
       </div>
       <Card className="flex flex-col gap-3">
         <PanelTitle title={tr("الحالات حسب الباقة الحالية")} />
-        <Bars rows={d.byPackage.map((p) => ({ key: p.packageId, label: p.name, value: p.active + p.expiring + p.pending + p.lapsed, sub: tr("سارية {0} · تنتهي {1} · بانتظار {2} · لم يجدد {3}", p.active, p.expiring, p.pending, p.lapsed), to: L?.isStaff ? '/subscribers/list?pkg=' + p.packageId : undefined }))} />
+        <Bars rows={d.byPackage.map((p) => ({ key: p.packageId, label: p.name, badge: p.enabled == null ? undefined : <Badge tone={p.enabled ? 'ok' : 'neutral'}>{p.enabled ? tr("مفعّلة") : tr("منتهية")}</Badge>, value: p.active + p.expiring + p.pending + p.lapsed, sub: tr("سارية {0} · تنتهي {1} · بانتظار {2} · لم يجدد {3}", p.active, p.expiring, p.pending, p.lapsed), to: L?.isStaff ? '/subscribers/list?pkg=' + p.packageId : undefined }))} />
       </Card>
     </div>
   );

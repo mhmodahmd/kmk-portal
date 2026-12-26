@@ -298,7 +298,8 @@ var Subscribers = {
     try { Subscribers.retention_(m); } catch (e) { console.error('sub retention: ' + e); }
     var recs = Subscribers.records_(), pk = Subscribers.pkgNames_();
     var counts = { active: 0, expiring: 0, pending: 0, lapsed: 0 }, cover = { total: 0, withContact: 0, withMobile: 0, withEmail: 0, optOut: 0, winback: 0 };
-    var byPkg = {}, byMonth = {};
+    var byPkg = {}, byMonth = {}, pkgOn = {};
+    Db.view('platforms', 'Packages').forEach(function (x) { pkgOn[x.id] = !!x.active; });
     Object.keys(m.buyers).forEach(function (k) {
       var b = m.buyers[k], r = recs[k];
       counts[b.status]++;
@@ -308,7 +309,7 @@ var Subscribers = {
       if (r && r.emailEnc) cover.withEmail++;
       if (r && r.optOut) cover.optOut++;
       if (b.winback && (b.status === 'active' || b.status === 'expiring')) cover.winback++;
-      var x = byPkg[b.packageId] = byPkg[b.packageId] || { packageId: b.packageId, name: pk[b.packageId] || '', active: 0, expiring: 0, pending: 0, lapsed: 0 };
+      var x = byPkg[b.packageId] = byPkg[b.packageId] || { packageId: b.packageId, name: pk[b.packageId] || '', enabled: b.packageId in pkgOn ? pkgOn[b.packageId] : null, active: 0, expiring: 0, pending: 0, lapsed: 0 };
       x[b.status]++;
       b.cycles.forEach(function (c) {
         if (c.outcome === 'open') return;

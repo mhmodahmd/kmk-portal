@@ -21,6 +21,9 @@ import {
   ProposalDialog, StageChip, kwd
 } from './shared';
 import type { ClientDetail, ContactView, LinkView, PaymentView, ProjectDetail, ProposalView } from './types';
+import { DataTable } from '../../ui/Controls';
+import { RowActions } from '../../ui/Menu';
+import { useCrumb } from '../../lib/useCrumb';
 
 function Links({ items, canEdit, onAdd }: { items: LinkView[]; canEdit: boolean; onAdd: () => void }) {
   const openFile = useOpenFile();
@@ -49,23 +52,19 @@ function Links({ items, canEdit, onAdd }: { items: LinkView[]; canEdit: boolean;
 function PaymentsTable({ items, canPay, onEdit, showProject }: { items: PaymentView[]; canPay: boolean; onEdit: (p: PaymentView) => void; showProject?: boolean }) {
   if (!items.length) return <p className="m-0 px-5 pb-4 text-[13px] text-muted">{tr("لا دفعات.")}</p>;
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[560px] border-collapse text-start">
-        <tbody>
-          {items.map((d) => (
-            <tr key={d.id} className="border-t border-line">
-              <td className={cx('px-4 py-2.5 num', d.overdue && 'font-semibold text-bad')}>{dmy(d.date)}</td>
-              {showProject && <td className="px-4 py-2.5 text-[13px]"><Link to={'/crm/projects/' + d.projectId} className="text-fg no-underline hover:underline">{d.projectName}</Link></td>}
-              <td className="px-4 py-2.5"><Money fils={d.amount} /></td>
-              <td className="px-4 py-2.5 text-[13px] text-muted">{[d.kindLabel, d.methodLabel, d.recipient].filter(Boolean).join(' · ')}</td>
-              <td className="px-4 py-2.5 ltr text-right text-[13px]">{d.invoiceNo}</td>
-              <td className="px-4 py-2.5"><Badge tone={d.status === 'paid' ? 'ok' : d.overdue ? 'bad' : 'warn'}>{d.overdue ? tr("متأخرة") : d.statusLabel}</Badge></td>
-              <td className="px-2 py-2.5">{canPay && <Button size="sm" variant="ghost" icon="edit" onClick={() => onEdit(d)} aria-label={tr("تعديل")} />}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable minWidth={showProject ? 700 : 640} title={showProject ? 1 : 2} head={[tr("التاريخ"), ...(showProject ? [tr("المشروع")] : []), tr("المبلغ"), tr("التفاصيل"), tr("رقم الفاتورة"), tr("الحالة"), '']}>
+      {items.map((d) => (
+        <tr key={d.id}>
+          <td className={cx('num whitespace-nowrap', d.overdue && 'font-semibold text-bad')}>{dmy(d.date)}</td>
+          {showProject && <td className="text-[13px]"><Link to={'/crm/projects/' + d.projectId} className="text-fg no-underline hover:underline">{d.projectName}</Link></td>}
+          <td className="whitespace-nowrap font-semibold"><Money fils={d.amount} /></td>
+          <td className="text-[13px] text-muted">{[d.kindLabel, d.methodLabel, d.recipient].filter(Boolean).join(' · ')}</td>
+          <td className="text-[13px]"><span className="ltr inline-block">{d.invoiceNo || '—'}</span></td>
+          <td><Badge tone={d.status === 'paid' ? 'ok' : d.overdue ? 'bad' : 'warn'}>{d.overdue ? tr("متأخرة") : d.statusLabel}</Badge></td>
+          <td>{canPay && <RowActions label={tr("إجراءات الدفعة")} main={[{ icon: 'edit', label: tr("تعديل الدفعة"), onClick: () => onEdit(d) }]} />}</td>
+        </tr>
+      ))}
+    </DataTable>
   );
 }
 
@@ -81,7 +80,7 @@ function ProposalRows({ items, canEdit }: { items: ProposalView[]; canEdit: bool
     <>
       {items.map((p) => (
         <div key={p.id} className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3">
-          <span className="flex min-w-0 flex-1 flex-col">
+          <span className="flex min-w-0 flex-[1_1_170px] flex-col">
             <span className="font-semibold">{p.name}</span>
             <span className="text-[12px] text-muted num">{p.number} · {dmy(p.issueDate)}{p.attachmentUrl && <a href={p.attachmentUrl} target="_blank" rel="noreferrer" className="ms-2 text-accent-fg">{tr("الملف")}</a>}</span>
           </span>
@@ -112,6 +111,7 @@ export function ClientPage() {
   const [contact, setContact] = useState<ContactView | null>(null);
   const [pay, setPay] = useState<PaymentView | null>(null);
   const [removing, setRemoving] = useState(false);
+  useCrumb(q.data?.client.name);
   const remove = useAction('crm.client.remove', { invalidate: CRM_KEYS, success: tr("حُذف العميل"), onSuccess: () => nav('/crm/clients') });
   if (q.isError) return <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />;
   if (!q.data) return <Loader />;
@@ -121,7 +121,7 @@ export function ClientPage() {
     <div className="flex flex-col gap-4">
       <Card className="flex flex-col gap-4">
         <div className="flex flex-wrap items-start gap-3">
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex min-w-0 flex-[1_1_170px] flex-col gap-1">
             <span className="flex flex-wrap items-center gap-2 text-[13px] text-muted">{c.typeLabel} · {c.categoryLabel}{c.status !== 'active' && <Badge tone="warn">{c.statusLabel}</Badge>}<StageChip c={c} /></span>
             <h2 className="m-0 text-[22px] font-bold">{c.name}</h2>
             {c.lostReason && <span className="text-[13px] text-bad">{tr("سبب الخسارة: {0}", c.lostReason)}</span>}
@@ -151,7 +151,7 @@ export function ClientPage() {
             <CardHeader title={tr("المشاريع · {0}", projects.length)} action={can.edit ? <Button size="sm" variant="ghost" icon="plus" onClick={() => setDlg('project')}>{tr("مشروع")}</Button> : undefined} />
             {projects.length === 0 ? <p className="m-0 px-5 pb-4 text-[13px] text-muted">{tr("لا مشاريع.")}</p> : projects.map((p) => (
               <Link key={p.id} to={'/crm/projects/' + p.id} className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3 text-fg no-underline hover:bg-chip/40">
-                <span className="flex min-w-0 flex-1 flex-col"><span className="font-semibold">{p.name}</span><span className="text-[12px] text-muted">{[p.type, p.billing === 'fixed' ? kwd(p.contractValue) : p.billingLabel].filter(Boolean).join(' · ')}</span></span>
+                <span className="flex min-w-0 flex-[1_1_170px] flex-col"><span className="font-semibold">{p.name}</span><span className="text-[12px] text-muted">{[p.type, p.billing === 'fixed' ? kwd(p.contractValue) : p.billingLabel].filter(Boolean).join(' · ')}</span></span>
                 <CollectBar p={p} />
                 <span className="flex flex-col items-end gap-1"><ProjectBadge p={p} />{p.needsReview && <Badge tone="warn">{tr("تحتاج مراجعة")}</Badge>}</span>
               </Link>
@@ -216,6 +216,7 @@ export function ProjectPage() {
   const [dlg, setDlg] = useState<'' | 'edit' | 'pay' | 'link'>('');
   const [pay, setPay] = useState<PaymentView | null>(null);
   const [removing, setRemoving] = useState(false);
+  useCrumb(q.data?.project.name);
   const remove = useAction('crm.project.remove', { invalidate: CRM_KEYS, success: tr("حُذف المشروع"), silentError: false, onSuccess: () => nav('/crm/projects') });
   if (q.isError) return <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />;
   if (!q.data) return <Loader />;
@@ -230,7 +231,7 @@ export function ProjectPage() {
       )}
       <Card className="flex flex-col gap-4">
         <div className="flex flex-wrap items-start gap-3">
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex min-w-0 flex-[1_1_170px] flex-col gap-1">
             <span className="flex flex-wrap items-center gap-2 text-[13px] text-muted"><ProjectBadge p={p} />{p.type}{p.parentName && <Link to={'/crm/projects/' + p.parentId} className="text-accent-fg no-underline">{tr("فرعي من {0}", p.parentName)}</Link>}{p.platformName && <Link to={'/platforms/centers' + (p.centerId ? '?center=' + p.centerId : '')} className="inline-flex items-center rounded-full bg-chip px-2 py-0.5 text-[12px] font-semibold text-fg no-underline">{[tr("ينفّذ في {0}", p.platformName), p.centerName, p.campaignName, p.revenueKindLabel].filter(Boolean).join(' · ')}</Link>}</span>
             <h2 className="m-0 text-[22px] font-bold">{p.name}</h2>
             <Link to={'/crm/clients/' + p.clientId} className="text-accent-fg no-underline">{p.clientName}</Link>

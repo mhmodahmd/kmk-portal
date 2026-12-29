@@ -21,7 +21,7 @@ export default function WorkflowPage() {
   const lk = useApi<WfLookups>('wf.lookups', { module: 'system' }, { staleTime: 60_000 });
   return (
     <div className="flex max-w-4xl flex-col gap-4">
-      <PageHeader eyebrow={tr("النظام")} title={tr("السلاسل الإجرائية")} subtitle={tr("اربط كل نوع طلب بسلسلة، أو اتركه على مساره الحالي. الطلبات الجارية تكمل على ما بدأت به.")} />
+      <PageHeader title={tr("السلاسل الإجرائية")} subtitle={tr("اربط كل نوع طلب بسلسلة، أو اتركه على مساره الحالي. الطلبات الجارية تكمل على ما بدأت به.")} />
       {lk.data && !lk.data.companyManager && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg bg-warn-bg px-4 py-3 text-warn">
           <Icon name="alert" size={16} />{tr("لم يُحدَّد «مدير الشركة» بعد، فلا يمكن استخدامه في السلاسل.")}

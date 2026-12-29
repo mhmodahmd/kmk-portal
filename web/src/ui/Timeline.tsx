@@ -121,7 +121,7 @@ export function RequestSteps({ wf, steps }: { wf?: ChainBrief | null; steps?: Tl
     <span className="mt-1 flex flex-col gap-2">
       <span className="flex flex-wrap items-center gap-3">
         <TimelineMini statuses={steps.map((s) => s.status)} label={cur ? [cur.name, (cur.assignees || []).join('، ')].filter(Boolean).join(' · ') : undefined} />
-        <button type="button" aria-expanded={open} onClick={() => setOpen((x) => !x)} className="inline-flex items-center gap-1 text-[12px] font-semibold text-accent-fg cursor-pointer">
+        <button type="button" aria-expanded={open} onClick={() => setOpen((x) => !x)} className="min-h-8 inline-flex items-center gap-1 text-[12px] font-semibold text-accent-fg cursor-pointer">
           {open ? tr("إخفاء المراحل") : tr("المراحل")}<Icon name="chevronDown" size={12} className={cx('transition-transform', open && 'rotate-180')} />
         </button>
       </span>

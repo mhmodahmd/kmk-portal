@@ -11,6 +11,7 @@ import { Icon } from '../../ui/Icon';
 import { RequestSteps } from '../../ui/Timeline';
 import { BalanceBar, Money, StatusBadge, dateLabel, kwd, toInput, useCustodyRole } from './shared';
 import type { CusHome, CustodyView } from './types';
+import { useAutoOpen } from '../../lib/useAutoOpen';
 
 /** صاحب العهدة: عهدته الحالية، وطلب عهدة جديدة، وعهده السابقة */
 /** طلب لم يُحسم: عند المحاسب أو في السلسلة أو معاد للتعديل، فلا يُعرض زر طلب جديد */
@@ -21,6 +22,8 @@ export default function MyCustodyPage() {
   const list = useApi<CustodyView[]>('cus.list', {});
   const { staff } = useCustodyRole();
   const [asking, setAsking] = useState(false);
+  const mine = home.data;
+  useAutoOpen(() => { if (!mine?.myCustody && !(mine?.myRequest && OPEN_REQUEST.includes(mine.myRequest.status))) setAsking(true); }, !!mine?.isHolder);
   if (home.isError) return <ErrorBox message={(home.error as Error).message} onRetry={() => home.refetch()} />;
   if (!home.data) return <Loader />;
   const h = home.data;
@@ -69,7 +72,7 @@ export default function MyCustodyPage() {
         <CardHeader title={tr("عهدي السابقة")} />
         {list.isPending ? <Loader /> : history.length === 0 ? <EmptyState title={tr("لا عهد سابقة")} /> : history.map((x) => (
           <Link key={x.id} to={'/custody/' + x.id} className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3 text-fg no-underline hover:bg-chip/40">
-            <span className="flex min-w-0 flex-1 flex-col">
+            <span className="flex min-w-0 flex-[1_1_170px] flex-col">
               <span className="font-semibold">{x.periodLabel} <span className="text-[13px] font-normal text-muted num">{x.id}</span></span>
               <span className="text-[13px] text-muted">{dateLabel(x.openDate)} · {tr("المصروف")} <Money fils={x.totalSpent} /></span>
             </span>

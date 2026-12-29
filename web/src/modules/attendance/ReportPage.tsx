@@ -3,10 +3,10 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { MonthReport, ReportRow } from '../../lib/types';
 import { dmy, formatTime, hm, kwMonth, monthLabel } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
+import { useCrumb } from '../../lib/useCrumb';
 import { Avatar, Card, EmptyState, ErrorBox, Loader } from '../../ui/Display';
-import { DataTable, MonthPicker } from '../../ui/Controls';
+import { DataTable, MonthPicker, TableSkeleton } from '../../ui/Controls';
 import { Button } from '../../ui/Button';
-import { Icon } from '../../ui/Icon';
 import { MonthDays, SummaryTiles, downloadCsv } from './shared';
 
 interface Multi { single: false; month: string; company: string; rows: ReportRow[] }
@@ -41,8 +41,8 @@ export default function ReportPage() {
       </div>
       <div className="print-only"><p className="m-0 text-[10px]">{tr("التأخير: أيام · دقائق. الساعات بصيغة ساعة:دقيقة.")}</p></div>
       {q.isError && <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />}
-      {!d ? <Loader /> : (
-        <Card padded={false} className="print-table overflow-hidden">
+      {!d ? <Card padded={false}><TableSkeleton cols={8} /></Card> : (
+        <Card padded={false} className="print-table">
           {d.rows.length === 0 ? <EmptyState title={tr("لا موظفين في نطاقك")} /> : (
             <DataTable head={[tr("الموظف"), tr("الحضور"), tr("الساعات"), tr("التأخير"), tr("خروج مبكر"), tr("الغياب"), tr("إجازات"), tr("بلا انصراف"), tr("الإضافي")]} minWidth={900}>
               {d.rows.map((r) => (
@@ -78,6 +78,7 @@ export function EmployeeReportPage() {
   const month = sp.get('month') || kwMonth();
   const q = useApi<Single>('att.report', { month, employeeId: id }, { placeholderData: (p) => p });
   const r = q.data?.report;
+  useCrumb(r?.employee.name);
   const exportCsv = () => r && downloadCsv(tr("حضور-{0}-{1}.csv", r.employee.name, month), [
     [tr("اليوم"), tr("التاريخ"), tr("الحالة"), tr("الحضور"), tr("الانصراف"), tr("المدة"), tr("التأخير (د)"), tr("خروج مبكر (د)"), tr("الإضافي"), tr("ملاحظات")],
     ...r.days.filter((x) => x.status !== 'future').map((x) => [x.dayName, dmy(x.date), x.statusLabel + (x.detail ? ' - ' + x.detail : ''), x.firstIn ? formatTime(x.firstIn) : '', x.lastOut ? formatTime(x.lastOut) : '', x.sessions ? hm(x.minutes) : '', x.late, x.early, hm(x.overtime), x.note])
@@ -85,7 +86,6 @@ export function EmployeeReportPage() {
   return (
     <div className="flex flex-col gap-4">
       <div className="no-print flex flex-wrap items-center gap-3">
-        <Link to={`/attendance/report?month=${month}`} className="inline-flex items-center gap-1 text-accent-fg no-underline"><Icon name="chevron" size={18} className="rotate-180" />{tr("كل الموظفين")}</Link>
         <MonthPicker value={month} onChange={(m) => setSp({ month: m }, { replace: true })} max={kwMonth()} />
         <span className="flex-1" />
         <Button icon="download" onClick={exportCsv} disabled={!r}>{tr("تصدير CSV (Excel)")}</Button>

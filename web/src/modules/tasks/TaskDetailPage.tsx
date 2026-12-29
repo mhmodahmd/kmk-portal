@@ -8,7 +8,7 @@ import { dmy, formatDateTime, relativeTime } from '../../lib/format';
 import { Avatar, Badge, Card, CardHeader, EmptyState, ErrorBox, Loader, DangerZone } from '../../ui/Display';
 import { Button } from '../../ui/Button';
 import { Facts } from '../../ui/Controls';
-import { Textarea } from '../../ui/Field';
+import { ChipPicker, Textarea } from '../../ui/Field';
 import { ReasonDialog } from '../../ui/Decide';
 import { Dialog, useToast } from '../../ui/Overlay';
 import { useOpenFile } from '../../ui/FileViewer';
@@ -18,6 +18,8 @@ import { ACCEPT, filePayload } from '../custody/files';
 import { PriorityMark, StatusBadge, TASK_KEYS, TaskDialog, TaskRow, useTaskLookups, useToggleDone } from './shared';
 import { RequestSteps } from '../../ui/Timeline';
 import type { TaskDetail, TaskStatus } from './types';
+import { Menu } from '../../ui/Menu';
+import { useCrumb } from '../../lib/useCrumb';
 
 const NEXT: Record<TaskStatus, { to: TaskStatus; label: string; primary?: boolean }[]> = {
   todo: [{ to: 'doing', label: tr("بدء العمل"), primary: true }, { to: 'done', label: tr("إنجاز") }],
@@ -55,6 +57,7 @@ export default function TaskDetailPage() {
   const delFile = useAction('tsk.file.remove', { invalidate: ['tsk.get', 'tsk.list'], success: tr("حُذف المرفق") });
   const remove = useAction('tsk.remove', { invalidate: TASK_KEYS, success: tr("حُذفت المهمة"), onSuccess: () => nav('/tasks') });
 
+  useCrumb(q.data?.task.number);
   if (q.isError) return <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />;
   if (!q.data) return <Loader />;
   const { task: t, checklist, comments, files, subtasks, can } = q.data;
@@ -79,7 +82,7 @@ export default function TaskDetailPage() {
     <div className="flex flex-col gap-4">
       <Card className="flex flex-col gap-4">
         <div className="flex flex-wrap items-start gap-3">
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex min-w-0 flex-[1_1_170px] flex-col gap-1">
             <span className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
               <span className="num">{t.number}</span><StatusBadge t={t} /><PriorityMark t={t} />
               {t.private && <Badge><Icon name="lock" size={12} className="me-1 inline align-[-1px]" />{tr("خاصة: لا يراها غيرك")}</Badge>}
@@ -94,7 +97,7 @@ export default function TaskDetailPage() {
                 onClick={() => status.mutate({ id: t.id, status: a.to })}>{a.to === 'done' && !can.manage && !direct ? tr("إنجاز وإرسال للمراجعة") : a.label}</Button>
             ))}
             {(can.manage || t.mine) && <Button variant="ghost" icon="edit" onClick={() => setEditing(true)}>{tr("تعديل")}</Button>}
-            {can.manage && t.status !== 'cancelled' && t.status !== 'done' && <Button variant="ghost" onClick={() => setCancel(true)}>{tr("إلغاء المهمة")}</Button>}
+            <Menu label={tr("إجراءات أخرى")} items={[can.manage && t.status !== 'cancelled' && t.status !== 'done' && { label: tr("إلغاء المهمة"), icon: 'x', danger: true, onClick: () => setCancel(true) }]} />
           </div>
         </div>
         {t.status === 'review' && t.mine && !can.manage && !t.wf && <div className="rounded-lg bg-warn-bg px-3 py-2.5 text-warn">{tr("أرسلتها للمراجعة. تُعتمد من {0}.", t.createdByName)}</div>}
@@ -190,14 +193,7 @@ export default function TaskDetailPage() {
             <Textarea label={tr("تعليق")} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={2000} className="[&_textarea]:min-h-[64px]" />
             <details className="text-[13px]">
               <summary className="cursor-pointer text-accent-fg">{mentions.length ? tr("إشارة إلى {0} شخص", mentions.length) : tr("إشارة إلى زميل")}</summary>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {(L?.everyone || []).filter((p) => p.id !== L?.me).map((p) => {
-                  const on = mentions.includes(p.id);
-                  return <button key={p.id} type="button" aria-pressed={on} onClick={() => setMentions(on ? mentions.filter((x) => x !== p.id) : [...mentions, p.id])}
-                    className={cx('h-7 rounded-full px-2.5 text-[12px] cursor-pointer', on ? 'bg-fg text-bg' : 'border border-line bg-surface')}>{p.name}</button>;
-                })}
-              </div>
-              <span className="mt-1 block text-[12px] text-muted">{tr("من تُشير إليه يصبح متابعاً للمهمة ويراها.")}</span>
+              <div className="mt-2"><ChipPicker legend={false} label={tr("إشارة إلى زميل")} options={(L?.everyone || []).filter((p) => p.id !== L?.me)} value={mentions} onChange={setMentions} hint={tr("من تُشير إليه يصبح متابعاً للمهمة ويراها.")} /></div>
             </details>
             <Button type="submit" variant="primary" className="self-end" loading={addComment.isPending} disabled={!comment.trim()}>{tr("إرسال")}</Button>
           </form>

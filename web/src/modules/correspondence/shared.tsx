@@ -8,6 +8,7 @@ import { dmy, kwDate } from '../../lib/format';
 import { Badge } from '../../ui/Display';
 import { Button } from '../../ui/Button';
 import { Checkbox, Select, TextInput, Textarea } from '../../ui/Field';
+import { Segmented } from '../../ui/Controls';
 import { Dialog, useToast } from '../../ui/Overlay';
 import { Icon } from '../../ui/Icon';
 import { cx } from '../../ui/cx';
@@ -286,12 +287,7 @@ export function LetterDialog({ open, onClose, initial, onSaved }: { open: boolea
         <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
           <legend className="mb-1.5 text-[13px] font-medium">{internal ? tr("الجهة المعنية (اختياري)") : tr("الجهة")}{!internal && <span aria-hidden="true" className="ms-0.5 text-bad">*</span>}</legend>
           {(L?.clients.length || 0) > 0 && (
-            <div role="radiogroup" aria-label={tr("نوع الجهة")} className="flex gap-1.5">
-              {([['client', tr("عميل مسجّل")], ['free', tr("اسم حر")]] as const).map(([v, label]) => (
-                <button key={v} type="button" role="radio" aria-checked={partyMode === v} onClick={() => setPartyMode(v)}
-                  className={cx('h-9 rounded-full px-3.5 text-[13px] font-medium cursor-pointer', partyMode === v ? 'bg-fg text-bg' : 'border border-line bg-surface')}>{label}</button>
-              ))}
-            </div>
+            <Segmented label={tr("نوع الجهة")} value={partyMode} onChange={setPartyMode} options={[{ value: 'client', label: tr("عميل مسجّل") }, { value: 'free', label: tr("اسم حر") }]} />
           )}
           {partyMode === 'client' && (L?.clients.length || 0) > 0 ? (
             <Select label={tr("العميل")} required={!internal} value={f.clientId || ''} onChange={(e) => setF((x) => ({ ...x, clientId: e.target.value, projectId: '' }))}

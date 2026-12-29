@@ -2,13 +2,16 @@ import { useMemo, useState, type DragEvent } from 'react';
 import { Link, Outlet, useNavigate } from 'react-router-dom';
 import { tr } from '../../lib/i18n';
 import { useAction, useApi } from '../../lib/useApi';
+import { useLinkedView, useViewState } from '../../lib/viewState';
+import { useAutoOpen } from '../../lib/useAutoOpen';
 import { dmy, formatDateTime, kwDate, monthLabel } from '../../lib/format';
 import { Badge, Card, CardHeader, EmptyState, ErrorBox, Loader, PageHeader, StatTile } from '../../ui/Display';
 import { Bars, Change as Delta, Kpi, MiniStats, PanelTitle, StackBar, TrendBars } from '../../ui/Dashboard';
 import { DashboardSkeleton } from '../correspondence/CorDashboardPage';
 import { Button } from '../../ui/Button';
-import { DataTable, Pager, SearchBox, Segmented, TabNav, useTable } from '../../ui/Controls';
-import { Select, TextInput } from '../../ui/Field';
+import { DataTable, FilterBar, Pager, Segmented, TabNav, TableSkeleton, useTable, rowClick } from '../../ui/Controls';
+import { Menu, RowActions } from '../../ui/Menu';
+import { TextInput } from '../../ui/Field';
 import { ReasonDialog } from '../../ui/Decide';
 import { Dialog } from '../../ui/Overlay';
 import { Icon } from '../../ui/Icon';
@@ -32,7 +35,7 @@ export function CrmLayout() {
   ];
   return (
     <div className="flex flex-col gap-4">
-      <div className="no-print"><PageHeader eyebrow={tr("العمل")} title={tr("العملاء")} /></div>
+      <div className="no-print"><PageHeader title={tr("إدارة العملاء")} /></div>
       <div className="no-print"><TabNav label={tr("أقسام العملاء")} items={items} /></div>
       <Outlet />
     </div>
@@ -99,7 +102,7 @@ export function CrmHomePage() {
           <CardHeader title={tr("اشتراكات مستحقة للدورة الحالية")} action={<Link to="/crm/projects" className="text-[13px] font-semibold text-accent-fg no-underline">{tr("المشاريع")}</Link>} />
           {d.cycles.length === 0 ? <EmptyState title={tr("لا اشتراكات مستحقة")} /> : d.cycles.map((x) => (
             <Link key={x.projectId} to={'/crm/projects/' + x.projectId} className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3 text-fg no-underline first:border-t-0 hover:bg-chip/40">
-              <span className="flex min-w-0 flex-1 flex-col"><span className="font-semibold">{x.projectName}</span><span className="text-[13px] text-muted">{x.clientName}</span></span>
+              <span className="flex min-w-0 flex-[1_1_170px] flex-col"><span className="font-semibold">{x.projectName}</span><span className="text-[13px] text-muted">{x.clientName}</span></span>
               <span className="flex flex-col items-end gap-0.5"><Money fils={x.due} className="font-semibold" /><span className={cx('text-[12px] num', x.late ? 'font-semibold text-bad' : 'text-muted')}>{tr("حتى {0}", dmy(x.end))}</span></span>
             </Link>
           ))}
@@ -131,7 +134,7 @@ export function CrmHomePage() {
 function PaymentLine({ d }: { d: PaymentView }) {
   return (
     <Link to={'/crm/projects/' + d.projectId} className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3 text-fg no-underline first:border-t-0 hover:bg-chip/40">
-      <span className="flex min-w-0 flex-1 flex-col">
+      <span className="flex min-w-0 flex-[1_1_170px] flex-col">
         <span className="font-semibold">{d.projectName}</span>
         <span className="text-[13px] text-muted">{d.clientName}{d.invoiceNo ? ' · ' + tr("فاتورة {0}", d.invoiceNo) : ''}</span>
       </span>
@@ -151,28 +154,33 @@ const paymentSortValue = (d: PaymentView, k: string) => (k === 'status' ? (d.ove
 export function ClientsPage() {
   const lk = useCrmLookups();
   const nav = useNavigate();
-  const [category, setCategory] = useState('');
-  const [status, setStatus] = useState('');
-  const [search, setSearch] = useState('');
+  const [category, setCategory] = useViewState('crm.clients.category', '');
+  const [status, setStatus] = useLinkedView('crm.clients.status', '', 'status');
+  const [search, setSearch] = useViewState('crm.clients.q', '');
   const [creating, setCreating] = useState(false);
+  useAutoOpen(() => setCreating(true));
   const q = useApi<ClientView[]>('crm.clients', { category: category || undefined, status: status || undefined });
   const rows = useMemo(() => (q.data || []).filter((c) => !search.trim() || (c.name + ' ' + c.phone + ' ' + c.email).toLowerCase().includes(search.trim().toLowerCase())), [q.data, search]);
-  const t = useTable(rows, { sort: { key: 'name', dir: 'asc' }, get: clientSortValue });
+  const t = useTable(rows, { name: 'crm.clients', sort: { key: 'name', dir: 'asc' }, get: clientSortValue });
   const L = lk.data;
+  const filtered = !!(category || status || search.trim());
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-end gap-3">
-        <Segmented label={tr("الفئة")} value={category} onChange={setCategory} options={[{ value: '', label: tr("الكل") }, ...(L?.categories || []).map((c) => ({ value: c.id, label: c.label }))]} />
-        <Select label={tr("الحالة")} className="w-36" value={status} onChange={(e) => setStatus(e.target.value)} options={[{ value: '', label: tr("الكل") }, ...(L?.statuses || []).map((s) => ({ value: s.id, label: s.label }))]} />
-        <div className="min-w-[200px] flex-1"><SearchBox id="crm-search" value={search} onChange={setSearch} placeholder={tr("بحث بالاسم أو الهاتف")} /></div>
-        <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>{tr("عميل جديد")}</Button>
-      </div>
+      <FilterBar id="crm-search" search={search} onSearch={setSearch} placeholder={tr("بحث بالاسم أو الهاتف")} count={q.data && tr("{0} عميل", rows.length)}
+        filters={[
+          { key: 'category', label: tr("الفئة"), value: category, onChange: setCategory, options: [{ value: '', label: tr("الكل") }, ...(L?.categories || []).map((c) => ({ value: c.id, label: c.label }))] },
+          { key: 'status', label: tr("الحالة"), value: status, onChange: setStatus, options: [{ value: '', label: tr("الكل") }, ...(L?.statuses || []).map((x) => ({ value: x.id, label: x.label }))] }
+        ]}
+        actions={<Button variant="primary" icon="plus" onClick={() => setCreating(true)}>{tr("عميل جديد")}</Button>} />
       <Card padded={false}>
-        {q.isError ? <ErrorBox message={(q.error as Error).message} /> : !q.data ? <Loader /> : rows.length === 0 ? <EmptyState title={tr("لا عملاء")} /> : (
+        {q.isError ? <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} /> : !q.data ? <TableSkeleton cols={6} /> : rows.length === 0 ? (
+          <EmptyState icon="building" title={filtered ? tr("لا عملاء يطابقون التصفية") : tr("لا عملاء بعد")} body={filtered ? tr("جرّب كلمة أخرى أو امسح التصفية.") : tr("أضف أول عميل لتسجيل مشاريعه ودفعاته وعروضه.")}
+            action={filtered ? undefined : <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>{tr("عميل جديد")}</Button>} />
+        ) : (
           <DataTable sticky sort={t.sort} onSort={t.onSort} pager={<Pager {...t.pager} />} minWidth={760}
             head={[{ key: 'name', label: tr("العميل") }, { key: 'category', label: tr("الفئة") }, { key: 'assignedName', label: tr("المسؤول") }, { key: 'projectsCount', label: tr("المشاريع") }, { key: 'paid', label: tr("المحصّل") }, { key: 'remaining', label: tr("المتبقي") }]}>
             {t.rows.map((c) => (
-              <tr key={c.id} className="cursor-pointer border-t border-line hover:bg-chip/40" onClick={() => nav('/crm/clients/' + c.id)}>
+              <tr key={c.id} className="cursor-pointer border-t border-line hover:bg-chip/40" onClick={rowClick(() => nav('/crm/clients/' + c.id))}>
                 <td className="px-4 py-3"><span className="flex flex-col"><Link to={'/crm/clients/' + c.id} className="font-semibold text-fg no-underline">{c.name}</Link>
                   <span className="text-[12px] text-muted">{c.typeLabel}{c.status !== 'active' ? ' · ' + c.statusLabel : ''}{c.phone ? ' · ' : ''}<span className="ltr inline-block">{c.phone}</span></span></span></td>
                 <td className="px-4 py-3">{c.category === 'lead' ? <StageChip c={c} /> : <span className="text-[13px]">{c.categoryLabel}</span>}</td>
@@ -207,18 +215,18 @@ export function PipelinePage() {
   if (!q.data || !lk.data) return <Loader />;
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex gap-3 overflow-x-auto pb-2">
+      <div className="grid gap-3 md:grid-cols-[repeat(auto-fill,minmax(190px,1fr))]">
         {stages.map((s) => {
           const items = q.data!.filter((c) => (c.stageId || 'st_new') === s.id);
           return (
             <section key={s.id} aria-label={s.name} onDragOver={(e) => { e.preventDefault(); setOver(s.id); }} onDragLeave={() => setOver((o) => (o === s.id ? '' : o))} onDrop={(e) => drop(s.id, e)}
-              className={cx('flex min-h-[200px] w-[230px] shrink-0 flex-col gap-2 rounded-xl bg-chip/50 p-2.5', over === s.id && 'ring-2 ring-accent')}>
+              className={cx('flex min-w-0 flex-col gap-2 rounded-xl bg-chip/50 p-2.5 md:min-h-[200px]', over === s.id && 'ring-2 ring-accent')}>
               <h2 className="m-0 flex items-center gap-2 px-1 pt-1 text-[14px] font-bold"><span className="h-2.5 w-2.5 rounded-full" style={{ background: s.color }} />{s.name}<span className="ms-auto text-[12px] text-muted num">{items.length}</span></h2>
               {items.map((c) => (
                 <article key={c.id} draggable onDragStart={(e) => e.dataTransfer.setData('text/plain', c.id)} className="flex cursor-grab flex-col gap-1.5 rounded-lg border border-line bg-surface p-3 shadow-sm">
                   <Link to={'/crm/clients/' + c.id} className="font-semibold text-fg no-underline">{c.name}</Link>
                   <span className="text-[12px] text-muted">{c.assignedName || '—'}{c.lostReason ? ' · ' + c.lostReason : ''}</span>
-                  <select aria-label={tr("المرحلة")} value={c.stageId || 'st_new'} onChange={(e) => go(c.id, e.target.value)} className="h-8 rounded-md border border-line bg-surface px-2 text-[13px] md:hidden">
+                  <select aria-label={tr("المرحلة")} value={c.stageId || 'st_new'} onChange={(e) => go(c.id, e.target.value)} className="h-11 rounded-md border border-line bg-surface px-2 text-[13px] md:hidden">
                     {stages.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                   </select>
                 </article>
@@ -236,29 +244,29 @@ export function PipelinePage() {
 
 export function ProjectsPage() {
   const nav = useNavigate();
-  const params = new URLSearchParams(location.hash.split('?')[1] || '');
-  const [status, setStatus] = useState(params.get('review') ? 'review' : 'ongoing');
-  const [search, setSearch] = useState('');
+  const [status, setStatus] = useLinkedView('crm.projects.status', 'ongoing', 'review', () => 'review');
+  const [search, setSearch] = useViewState('crm.projects.q', '');
   const [creating, setCreating] = useState(false);
+  useAutoOpen(() => setCreating(true));
   const q = useApi<ProjectView[]>('crm.projects', status === 'review' ? { review: true } : status ? { status } : {});
   const clients = useApi<ClientView[]>('crm.clients', {}, { enabled: creating });
   const rows = useMemo(() => (q.data || []).filter((p) => !search.trim() || (p.name + ' ' + p.clientName).includes(search.trim())), [q.data, search]);
-  const t = useTable(rows, { sort: { key: 'name', dir: 'asc' }, get: projectSortValue });
+  const t = useTable(rows, { name: 'crm.projects', sort: { key: 'name', dir: 'asc' }, get: projectSortValue });
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-end gap-3">
-        <Segmented label={tr("الحالة")} value={status} onChange={setStatus} options={[
-          { value: 'ongoing', label: tr("جارية") }, { value: 'on_hold', label: tr("متوقفة") }, { value: 'completed', label: tr("مكتملة") }, { value: 'review', label: tr("تحتاج مراجعة") }, { value: '', label: tr("الكل") }]} />
-        <div className="min-w-[200px] flex-1"><SearchBox id="crm-psearch" value={search} onChange={setSearch} placeholder={tr("بحث بالمشروع أو العميل")} /></div>
-        <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>{tr("مشروع جديد")}</Button>
-      </div>
+      <FilterBar id="crm-psearch" search={search} onSearch={setSearch} placeholder={tr("بحث بالمشروع أو العميل")} count={q.data && tr("{0} مشروع", rows.length)}
+        lead={<Segmented label={tr("الحالة")} value={status} onChange={setStatus} options={[
+          { value: 'ongoing', label: tr("جارية") }, { value: 'on_hold', label: tr("متوقفة") }, { value: 'completed', label: tr("مكتملة") }, { value: 'review', label: tr("تحتاج مراجعة") }, { value: '', label: tr("الكل") }]} />}
+        actions={<Button variant="primary" icon="plus" onClick={() => setCreating(true)}>{tr("مشروع جديد")}</Button>} />
       {status === 'review' && <p className="m-0 rounded-lg bg-warn-bg px-3 py-2.5 text-warn">{tr("مشاريع نُقلت من النظام السابق بلا قيمة عقد أو بمحصّل أكبر من العقد. افتح كل مشروع واختر «عقد ثابت» بقيمته أو «اشتراك أو مفتوح»، ثم علّمه «راجعته».")}</p>}
       <Card padded={false}>
-        {q.isError ? <ErrorBox message={(q.error as Error).message} /> : !q.data ? <Loader /> : rows.length === 0 ? <EmptyState title={tr("لا مشاريع")} /> : (
+        {q.isError ? <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} /> : !q.data ? <TableSkeleton cols={5} /> : rows.length === 0 ? (
+          <EmptyState icon="briefcase" title={search.trim() ? tr("لا مشاريع تطابق البحث") : tr("لا مشاريع بهذه الحالة")} body={search.trim() ? tr("جرّب كلمة أخرى أو امسح التصفية.") : undefined} />
+        ) : (
           <DataTable sticky sort={t.sort} onSort={t.onSort} pager={<Pager {...t.pager} />} minWidth={760}
             head={[{ key: 'name', label: tr("المشروع") }, { key: 'clientName', label: tr("العميل") }, { key: 'billing', label: tr("الفوترة") }, { key: 'collect', label: tr("التحصيل") }, { key: 'status', label: tr("الحالة") }]}>
             {t.rows.map((p) => (
-              <tr key={p.id} className="cursor-pointer border-t border-line hover:bg-chip/40" onClick={() => nav('/crm/projects/' + p.id)}>
+              <tr key={p.id} className="cursor-pointer border-t border-line hover:bg-chip/40" onClick={rowClick(() => nav('/crm/projects/' + p.id))}>
                 <td className="px-4 py-3"><span className="flex flex-col"><Link to={'/crm/projects/' + p.id} className="font-semibold text-fg no-underline">{p.name}</Link>
                   <span className="text-[12px] text-muted">{[p.type, p.startDate && dmy(p.startDate)].filter(Boolean).join(' · ')}</span></span></td>
                 <td className="px-4 py-3 text-[13px]">{p.clientName}</td>
@@ -277,23 +285,29 @@ export function ProjectsPage() {
 
 export function PaymentsPage() {
   const lk = useCrmLookups();
-  const [status, setStatus] = useState<'scheduled' | 'overdue' | 'paid' | ''>('scheduled');
+  const [status, setStatus] = useLinkedView('crm.payments.status', 'scheduled', 'status');
+  const [search, setSearch] = useViewState('crm.payments.q', '');
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<PaymentView | null>(null);
   const q = useApi<PaymentView[]>('crm.payments', status ? { status } : {});
-  const total = (q.data || []).reduce((a, x) => a + x.amount, 0);
-  const t = useTable(q.data || EMPTY_PAYMENTS, { sort: { key: 'date', dir: status === 'paid' ? 'desc' : 'asc' }, get: paymentSortValue });
+  const rows = useMemo(() => {
+    const w = search.trim().toLowerCase();
+    return w ? (q.data || EMPTY_PAYMENTS).filter((x) => [x.projectName, x.clientName, x.invoiceNo, x.methodLabel].join(' ').toLowerCase().includes(w)) : q.data || EMPTY_PAYMENTS;
+  }, [q.data, search]);
+  const total = rows.reduce((a, x) => a + x.amount, 0);
+  const t = useTable(rows, { name: 'crm.payments.' + (status || 'all'), sort: { key: 'date', dir: status === 'paid' ? 'desc' : 'asc' }, get: paymentSortValue });
   const canPay = !!lk.data?.isAccountant;
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-end gap-3">
-        <Segmented label={tr("الحالة")} value={status} onChange={setStatus} options={[{ value: 'scheduled', label: tr("مجدولة") }, { value: 'overdue', label: tr("متأخرة") }, { value: 'paid', label: tr("محصّلة") }, { value: '', label: tr("الكل") }]} />
-        <span className="ms-auto text-muted">{tr("المجموع")} <Money fils={total} className="font-bold text-fg" /></span>
-        {canPay && <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>{tr("دفعة جديدة")}</Button>}
-      </div>
+      <FilterBar id="crm-pay-search" search={search} onSearch={setSearch} placeholder={tr("بحث بالمشروع أو العميل أو رقم الفاتورة")}
+        lead={<Segmented label={tr("الحالة")} value={status} onChange={setStatus} options={[{ value: 'scheduled', label: tr("مجدولة") }, { value: 'overdue', label: tr("متأخرة") }, { value: 'paid', label: tr("محصّلة") }, { value: '', label: tr("الكل") }]} />}
+        count={q.data && <>{tr("{0} دفعة", rows.length)} · {tr("المجموع")} <Money fils={total} className="font-semibold text-fg" /></>}
+        actions={canPay && <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>{tr("دفعة جديدة")}</Button>} />
       <Card padded={false}>
-        {q.isError ? <ErrorBox message={(q.error as Error).message} /> : !q.data ? <Loader /> : q.data.length === 0 ? <EmptyState title={tr("لا دفعات")} /> : (
-          <DataTable sticky sort={t.sort} onSort={t.onSort} pager={<Pager {...t.pager} />} minWidth={860}
+        {q.isError ? <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} /> : !q.data ? <TableSkeleton cols={7} /> : rows.length === 0 ? (
+          <EmptyState icon="money" title={search.trim() ? tr("لا دفعات تطابق البحث") : status === 'overdue' ? tr("لا دفعات متأخرة") : tr("لا دفعات بهذه الحالة")} />
+        ) : (
+          <DataTable sticky sort={t.sort} onSort={t.onSort} pager={<Pager {...t.pager} />} minWidth={860} title={1}
             head={[{ key: 'date', label: tr("التاريخ") }, { key: 'projectName', label: tr("المشروع") }, { key: 'clientName', label: tr("العميل") }, { key: 'amount', label: tr("المبلغ") }, { key: 'methodLabel', label: tr("الطريقة") }, { key: 'invoiceNo', label: tr("الفاتورة") }, { key: 'status', label: tr("الحالة") }, '']}>
             {t.rows.map((d) => (
               <tr key={d.id} className="border-t border-line">
@@ -304,7 +318,7 @@ export function PaymentsPage() {
                 <td className="px-4 py-3 text-[13px]">{d.methodLabel}{d.recipient ? ' · ' + d.recipient : ''}</td>
                 <td className="px-4 py-3 ltr text-right text-[13px]">{d.invoiceNo}</td>
                 <td className="px-4 py-3"><Badge tone={d.status === 'paid' ? 'ok' : d.overdue ? 'bad' : 'warn'}>{d.overdue ? tr("متأخرة") : d.statusLabel}</Badge></td>
-                <td className="px-2 py-3">{canPay && <Button size="sm" variant="ghost" icon="edit" aria-label={tr("تعديل")} onClick={() => setEditing(d)} />}</td>
+                <td className="px-2 py-3">{canPay && <RowActions label={tr("إجراءات الدفعة")} main={[{ icon: 'edit', label: tr("تعديل الدفعة"), onClick: () => setEditing(d) }]} />}</td>
               </tr>
             ))}
           </DataTable>
@@ -317,18 +331,22 @@ export function PaymentsPage() {
 }
 
 export function ProposalsPage() {
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useViewState('crm.proposals.status', '');
+  const [search, setSearch] = useViewState('crm.proposals.q', '');
   const [adding, setAdding] = useState(false);
   const q = useApi<ProposalView[]>('crm.proposals', status ? { status } : {});
-  const t = useTable(q.data || EMPTY_PROPOSALS, { sort: { key: 'issueDate', dir: 'desc' }, get: (p, k) => (k === 'status' ? p.statusLabel : (p as unknown as Record<string, unknown>)[k]) });
+  const rows = useMemo(() => {
+    const w = search.trim().toLowerCase();
+    return w ? (q.data || EMPTY_PROPOSALS).filter((x) => [x.name, x.number, x.clientName, x.projectName].join(' ').toLowerCase().includes(w)) : q.data || EMPTY_PROPOSALS;
+  }, [q.data, search]);
+  const t = useTable(rows, { name: 'crm.proposals', sort: { key: 'issueDate', dir: 'desc' }, get: (p, k) => (k === 'status' ? p.statusLabel : (p as unknown as Record<string, unknown>)[k]) });
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-end gap-3">
-        <Segmented label={tr("الحالة")} value={status} onChange={setStatus} options={[{ value: '', label: tr("الكل") }, { value: 'negotiation', label: tr("قيد التفاوض") }, { value: 'accepted', label: tr("مقبولة") }, { value: 'rejected', label: tr("مرفوضة") }]} />
-        <Button variant="primary" icon="plus" className="ms-auto" onClick={() => setAdding(true)}>{tr("عرض سعر جديد")}</Button>
-      </div>
+      <FilterBar id="crm-prop-search" search={search} onSearch={setSearch} placeholder={tr("بحث بالعرض أو الرقم أو العميل")} count={q.data && tr("{0} عرض", rows.length)}
+        lead={<Segmented label={tr("الحالة")} value={status} onChange={setStatus} options={[{ value: '', label: tr("الكل") }, { value: 'negotiation', label: tr("قيد التفاوض") }, { value: 'accepted', label: tr("مقبولة") }, { value: 'rejected', label: tr("مرفوضة") }]} />}
+        actions={<Button variant="primary" icon="plus" onClick={() => setAdding(true)}>{tr("عرض سعر جديد")}</Button>} />
       <Card padded={false}>
-        {q.isError ? <ErrorBox message={(q.error as Error).message} /> : !q.data ? <Loader /> : q.data.length === 0 ? <EmptyState title={tr("لا عروض")} body={tr("القبول والرفض من صفحة العميل.")} /> : (
+        {q.isError ? <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} /> : !q.data ? <TableSkeleton cols={5} /> : rows.length === 0 ? <EmptyState icon="file" title={tr("لا عروض")} body={tr("القبول والرفض من صفحة العميل.")} /> : (
           <DataTable sticky sort={t.sort} onSort={t.onSort} pager={<Pager {...t.pager} />} minWidth={680}
             head={[{ key: 'name', label: tr("العرض") }, { key: 'clientName', label: tr("العميل") }, { key: 'value', label: tr("القيمة") }, { key: 'issueDate', label: tr("التاريخ") }, { key: 'status', label: tr("الحالة") }]}>
             {t.rows.map((p) => (
@@ -371,13 +389,13 @@ const ACT_TONE: Record<string, 'info' | 'ok' | 'warn' | 'neutral'> = { meeting: 
 
 export function ActivitiesPage() {
   const lk = useCrmLookups();
-  const [f, setF] = useState({ q: '', type: '', clientId: '', userId: '', projectId: '' });
+  const [f, setF] = useViewState('crm.activities', { q: '', type: '', clientId: '', userId: '', projectId: '' });
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<ActivityView | null>(null);
   const [deleting, setDeleting] = useState<ActivityView | null>(null);
   const q = useApi<ActivityView[]>('crm.activities', {});
   const del = useAction('crm.activity.remove', { invalidate: CRM_KEYS, success: tr("حُذف النشاط"), onSuccess: () => setDeleting(null) });
-  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
   const all = q.data || [];
   const uniq = (key: 'clientId' | 'userId' | 'projectId', label: 'clientName' | 'userName' | 'projectName') =>
     [...new Map(all.filter((a) => a[key]).map((a) => [a[key], a[label]])).entries()].sort((x, y) => x[1].localeCompare(y[1], 'ar')).map(([value, text]) => ({ value, label: text }));
@@ -386,7 +404,7 @@ export function ActivitiesPage() {
     return all.filter((a) => (!f.type || a.type === f.type) && (!f.clientId || a.clientId === f.clientId) && (!f.userId || a.userId === f.userId) && (!f.projectId || a.projectId === f.projectId) &&
       (!s || [a.clientName, a.contactName, a.userName, a.projectName, a.title, a.description, a.followUpTask?.title].filter(Boolean).join(' ').toLowerCase().includes(s)));
   }, [all, f]);
-  const t = useTable(rows, { sort: { key: 'at', dir: 'desc' } });
+  const t = useTable(rows, { name: 'crm.activities', sort: { key: 'at', dir: 'desc' } });
   const exportCsv = () => downloadCsv(tr("الأنشطة.csv"), [
     [tr("النوع"), tr("العميل"), tr("جهة الاتصال"), tr("المشروع"), tr("الموظف"), tr("التاريخ والوقت"), tr("المدة (دقيقة)"), tr("الموضوع"), tr("التفاصيل"), tr("مهمة المتابعة")],
     ...rows.map((a) => [a.typeLabel, a.clientName, a.contactName, a.projectName, a.userName, formatDateTime(a.at), a.durationMin || '', a.title, a.description, a.followUpTask ? a.followUpTask.number + ' ' + a.followUpTask.title : ''])
@@ -394,23 +412,25 @@ export function ActivitiesPage() {
   const can = !!lk.data;
   return (
     <div className="flex flex-col gap-3">
-      <div className="no-print flex flex-wrap items-center gap-2">
-        <div className="min-w-[220px] flex-1"><SearchBox id="act-q" value={f.q} onChange={(v) => setF({ ...f, q: v })} placeholder={tr("بحث بالعميل أو الموظف أو الموضوع")} /></div>
-        <Button icon="refresh" aria-label={tr("تحديث")} onClick={() => q.refetch()} loading={q.isFetching && !q.isPending} />
-        <Button icon="download" onClick={exportCsv} disabled={!rows.length}>{tr("تصدير CSV (Excel)")}</Button>
-        <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>{tr("تسجيل نشاط")}</Button>
-      </div>
-      <div className="no-print grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Select label={tr("النوع")} className="[&>label]:sr-only" value={f.type} onChange={set('type')} options={[{ value: '', label: tr("كل الأنواع") }, ...(lk.data?.activityTypes || []).map((t) => ({ value: t.id, label: t.label }))]} />
-        <Select label={tr("العميل")} className="[&>label]:sr-only" value={f.clientId} onChange={set('clientId')} options={[{ value: '', label: tr("كل العملاء") }, ...uniq('clientId', 'clientName')]} />
-        <Select label={tr("الموظف")} className="[&>label]:sr-only" value={f.userId} onChange={set('userId')} options={[{ value: '', label: tr("كل الموظفين") }, ...uniq('userId', 'userName')]} />
-        <Select label={tr("المشروع")} className="[&>label]:sr-only" value={f.projectId} onChange={set('projectId')} options={[{ value: '', label: tr("كل المشاريع") }, ...uniq('projectId', 'projectName')]} />
-      </div>
+      <FilterBar id="act-q" search={f.q} onSearch={set('q')} placeholder={tr("بحث بالعميل أو الموظف أو الموضوع")} count={q.data && tr("{0} من {1} نشاط", rows.length, all.length)}
+        filters={[
+          { key: 'type', label: tr("النوع"), value: f.type, onChange: set('type'), options: [{ value: '', label: tr("كل الأنواع") }, ...(lk.data?.activityTypes || []).map((x) => ({ value: x.id, label: x.label }))] },
+          { key: 'client', label: tr("العميل"), value: f.clientId, onChange: set('clientId'), options: [{ value: '', label: tr("كل العملاء") }, ...uniq('clientId', 'clientName')] },
+          { key: 'user', label: tr("الموظف"), value: f.userId, onChange: set('userId'), options: [{ value: '', label: tr("كل الموظفين") }, ...uniq('userId', 'userName')] },
+          { key: 'project', label: tr("المشروع"), value: f.projectId, onChange: set('projectId'), options: [{ value: '', label: tr("كل المشاريع") }, ...uniq('projectId', 'projectName')] }
+        ]}
+        actions={<>
+          <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>{tr("تسجيل نشاط")}</Button>
+          <Menu label={tr("إجراءات القائمة")} items={[
+            { label: tr("تصدير CSV (Excel)"), icon: 'download', onClick: exportCsv, disabled: !rows.length },
+            { label: tr("تحديث"), icon: 'refresh', onClick: () => void q.refetch() }
+          ]} />
+        </>} />
       <Card padded={false} className="print-table">
-        {q.isError ? <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} /> : !q.data ? <Loader /> : rows.length === 0 ? (
-          <EmptyState title={all.length ? tr("لا نتائج تطابق التصفية") : tr("لا أنشطة بعد")} body={all.length ? undefined : tr("سجّل كل اجتماع أو مكالمة أو زيارة ليبقى تاريخ العلاقة مع العميل في مكان واحد.")} />
+        {q.isError ? <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} /> : !q.data ? <TableSkeleton cols={7} /> : rows.length === 0 ? (
+          <EmptyState icon="history" title={all.length ? tr("لا نتائج تطابق التصفية") : tr("لا أنشطة بعد")} body={all.length ? undefined : tr("سجّل كل اجتماع أو مكالمة أو زيارة ليبقى تاريخ العلاقة مع العميل في مكان واحد.")} />
         ) : (
-          <DataTable sticky sort={t.sort} onSort={t.onSort} pager={<Pager {...t.pager} />} minWidth={900}
+          <DataTable sticky sort={t.sort} onSort={t.onSort} pager={<Pager {...t.pager} />} minWidth={900} title={1}
             head={[{ key: 'typeLabel', label: tr("النوع") }, { key: 'clientName', label: tr("العميل / جهة الاتصال") }, { key: 'projectName', label: tr("المشروع") }, tr("المهمة"), { key: 'userName', label: tr("الموظف") }, { key: 'at', label: tr("التاريخ والوقت") }, { key: 'durationMin', label: tr("المدة") }, '']}>
             {t.rows.map((a) => (
               <tr key={a.id} className="border-t border-line">
@@ -426,15 +446,13 @@ export function ActivitiesPage() {
                 <td className="px-4 py-3 num whitespace-nowrap text-[13px]">{formatDateTime(a.at)}</td>
                 <td className="px-4 py-3 num text-[13px]">{a.durationMin ? tr("{0} دقيقة", a.durationMin) : '—'}</td>
                 <td className="px-2 py-3 whitespace-nowrap">
-                  {can && <Button size="sm" variant="ghost" icon="edit" aria-label={tr("تعديل")} onClick={() => setEditing(a)} />}
-                  {can && <Button size="sm" variant="ghost" icon="trash" aria-label={tr("حذف")} className="text-bad" onClick={() => setDeleting(a)} />}
+                  {can && <RowActions label={tr("إجراءات النشاط")} main={[{ icon: 'edit', label: tr("تعديل"), onClick: () => setEditing(a) }]} more={[{ icon: 'trash', label: tr("حذف النشاط"), danger: true, onClick: () => setDeleting(a) }]} />}
                 </td>
               </tr>
             ))}
           </DataTable>
         )}
       </Card>
-      <p className="m-0 text-[12px] text-muted">{tr("{0} من {1} نشاط", rows.length, all.length)}</p>
       {adding && <ActivityDialog open onClose={() => setAdding(false)} />}
       {editing && <ActivityDialog open onClose={() => setEditing(null)} activity={editing} />}
       <Dialog open={!!deleting} onClose={() => setDeleting(null)} title={tr("حذف النشاط")}
@@ -460,39 +478,14 @@ function Change({ pct, label }: { pct: number; label: string }) {
   return <span className={cx('text-[12px] font-semibold', pct > 0 ? 'text-ok' : 'text-bad')}>{pct > 0 ? '▲' : '▼'} {Math.abs(pct)}% <span className="font-normal text-muted">{label}</span></span>;
 }
 
-/** رسم أعمدة بسيط بلا مكتبة */
-function MonthBars({ data }: { data: { month: string; amount: number }[] }) {
-  const max = Math.max(1, ...data.map((d) => d.amount));
-  const W = 720, H = 180, pad = 28, bw = Math.max(8, Math.min(48, (W - pad * 2) / data.length - 8));
-  const step = (W - pad * 2) / data.length;
-  return (
-    <svg viewBox={`0 0 ${W} ${H + 40}`} className="w-full" role="img" aria-label={tr("التحصيل الشهري")}>
-      {[0.25, 0.5, 0.75, 1].map((f) => <line key={f} x1={pad} x2={W - pad} y1={H - H * f} y2={H - H * f} stroke="var(--c-border)" strokeDasharray="3 4" />)}
-      {data.map((d, i) => {
-        const h = Math.round((d.amount / max) * (H - 10)), x = pad + i * step + (step - bw) / 2;
-        return (
-          <g key={d.month}>
-            <rect x={x} y={H - h} width={bw} height={h} rx={4} fill={d.amount ? 'var(--c-accent)' : 'var(--c-chip)'}>
-              <title>{monthLabel(d.month)}: {kwd(d.amount)}</title>
-            </rect>
-            {d.amount > 0 && <text x={x + bw / 2} y={H - h - 5} textAnchor="middle" fontSize="10" fill="var(--c-muted)" className="num">{Math.round(d.amount / 1000).toLocaleString('en-US')}</text>}
-            <text x={x + bw / 2} y={H + 18} textAnchor="middle" fontSize="11" fill="var(--c-muted)">{monthLabel(d.month).replace(/ \d{4}$/, '')}</text>
-            {(i === 0 || d.month.endsWith('-01')) && <text x={x + bw / 2} y={H + 33} textAnchor="middle" fontSize="10" fill="var(--c-muted)" className="num">{d.month.slice(0, 4)}</text>}
-          </g>
-        );
-      })}
-    </svg>
-  );
-}
-
 const EMPTY_PAYMENTS: PaymentView[] = [];
 const EMPTY_PROPOSALS: ProposalView[] = [];
 
 export function ReportsPage() {
   const lk = useCrmLookups();
   const today = lk.data?.today || kwDate();
-  const [preset, setPreset] = useState<Preset>('year');
-  const [custom, setCustom] = useState({ from: today.slice(0, 4) + '-01-01', to: today });
+  const [preset, setPreset] = useViewState<Preset>('crm.reports.preset', 'year');
+  const [custom, setCustom] = useViewState('crm.reports.custom', { from: today.slice(0, 4) + '-01-01', to: today });
   const range = preset === 'custom' ? custom : presetRange(preset, today);
   const q = useApi<CrmReport>('crm.report', { from: range.from, to: range.to }, { placeholderData: (p) => p });
   const [pstatus, setPstatus] = useState<'' | 'ongoing' | 'completed' | 'on_hold'>('');
@@ -535,7 +528,8 @@ export function ReportsPage() {
 
           <Card className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-3"><h2 className="m-0 text-[16px] font-semibold">{tr("التحصيل الشهري")}</h2><span className="text-[12px] text-muted">{tr("بالدينار")}</span></div>
-            {r.byMonth.every((x) => !x.amount) ? <EmptyState title={tr("لا تحصيل في الفترة")} /> : <MonthBars data={r.byMonth} />}
+            {r.byMonth.every((x) => !x.amount) ? <EmptyState title={tr("لا تحصيل في الفترة")} /> : <TrendBars data={r.byMonth as unknown as Record<string, string | number>[]} series={[{ key: 'amount', label: tr("المحصّل"), color: 'var(--c-accent)' }]} label={tr("التحصيل الشهري")} height={170}
+              labelOf={(x) => { const m = String(x.month); return r.byMonth.length > 12 ? m.slice(5) + '/' + m.slice(2, 4) : monthLabel(m).replace(/ \d{4}$/, ''); }} format={(v) => Math.round(v / 1000).toLocaleString('en-US')} />}
           </Card>
 
           <div className="grid items-start gap-4 lg:grid-cols-2">

@@ -1,6 +1,7 @@
 import { tr } from '../../lib/i18n';
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useViewState } from '../../lib/viewState';
 import type { Balance, Directory, EmployeeView } from '../../lib/types';
 import { dmy, kwDate } from '../../lib/format';
 import { useAction, useApi } from '../../lib/useApi';
@@ -22,17 +23,23 @@ const toDraft = (e: EmployeeView): Draft => Object.fromEntries(FIELDS.map((f) =>
 
 export default function EmployeesPage() {
   const q = useApi<Directory>('hr.directory');
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<'current' | 'terminated'>('current');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams();
+  const [search, setSearch] = useViewState('hr.emp.q', '');
+  const [status, setStatus] = useViewState<'current' | 'terminated'>('hr.emp.status', 'current');
+  // الموظف المفتوح في الرابط (?id=): يفتحه البحث السريع، ويبقى عند التحديث والرجوع
+  const selectedId = params.get('id');
+  const setSelectedId = (id: string | null) => { const n = new URLSearchParams(params); if (id) n.set('id', id); else n.delete('id'); setParams(n, { replace: true }); };
   const [creating, setCreating] = useState(false);
   const d = q.data;
   const list = useMemo(() => (d?.employees || []).filter((e) => (status === 'terminated') === (e.status === 'terminated') &&
     (!search || (e.fullName + ' ' + e.empNo + ' ' + e.jobTitle).toLowerCase().includes(search.toLowerCase()))), [d, search, status]);
   const selected = d?.employees.find((e) => e.id === selectedId) || null;
-  useEffect(() => { if (!selectedId && !creating && list[0]) setSelectedId(list[0].id); }, [list, selectedId, creating]);
-  // على الجوال تظهر البطاقة تحت القائمة: ننزل إليها عند الاختيار
-  const toCard = () => { if (window.innerWidth < 1024) setTimeout(() => document.getElementById('emp-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); };
+  const known = !!selected;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (d && !known && !creating && list[0] && window.innerWidth >= 1024) setSelectedId(list[0].id); }, [d, list, known, creating]);
+  // على الجوال شاشة واحدة: القائمة، ثم بطاقة الموظف وحدها مع زر الرجوع إليها
+  const toCard = () => { if (window.innerWidth < 1024) window.scrollTo(0, 0); };
+  const back = () => { setCreating(false); setSelectedId(null); };
 
   if (q.isError) return <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />;
   if (!d) return <Loader />;
@@ -40,15 +47,15 @@ export default function EmployeesPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      {d.expiring.length > 0 && <ExpiringCard items={d.expiring} onOpen={(id) => { setCreating(false); setSelectedId(id); toCard(); }} />}
-      <div className="flex flex-wrap items-start gap-4">
-        <Card padded={false} className="min-w-0 flex-[2_1_340px] overflow-hidden">
+      {d.expiring.length > 0 && <div className={cx((creating || known) && 'max-lg:hidden')}><ExpiringCard items={d.expiring} onOpen={(id) => { setCreating(false); setSelectedId(id); toCard(); }} /></div>}
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(270px,2fr)_minmax(0,3fr)]">
+        <Card padded={false} className={cx('min-w-0 overflow-hidden lg:sticky lg:top-[72px]', (creating || known) && 'max-lg:hidden')}>
           <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
             <SearchBox id="emp-search" value={search} onChange={setSearch} placeholder={tr("بحث بالاسم أو الرقم")} />
             <Button variant="primary" icon="plus" onClick={() => { setCreating(true); setSelectedId(null); toCard(); }}>{tr("موظف جديد")}</Button>
           </div>
           {terminatedCount > 0 && <div className="border-b border-line px-3 py-2"><Segmented label={tr("الحالة")} value={status} onChange={setStatus} options={[{ value: 'current', label: tr("الحاليون") }, { value: 'terminated', label: tr("انتهت خدمتهم"), count: terminatedCount }]} /></div>}
-          {!list.length ? <EmptyState title={d.employees.length ? tr("لا نتائج") : tr("لا موظفين بعد")} body={d.employees.length ? undefined : tr("ابدأ بإضافة الأقسام والورديات من «الهيكل»، ثم أضف الموظفين.")} /> : (
+          {!list.length ? <EmptyState icon="users" title={d.employees.length ? tr("لا نتائج") : tr("لا موظفين بعد")} body={d.employees.length ? undefined : tr("ابدأ بإضافة الأقسام والورديات من «الهيكل»، ثم أضف الموظفين.")} /> : (
             <ul className="m-0 max-h-[70vh] list-none overflow-y-auto p-0">
               {list.map((e) => (
                 <li key={e.id} className="border-t border-line first:border-t-0">
@@ -68,7 +75,8 @@ export default function EmployeesPage() {
           )}
         </Card>
         {(creating || selected) && (
-          <div id="emp-card" className="flex min-w-0 flex-[3_1_480px] scroll-mt-20">
+          <div id="emp-card" className="flex min-w-0 flex-col gap-3">
+            <Button variant="ghost" className="self-start lg:hidden" onClick={back}><Icon name="chevron" size={18} className="rotate-180" />{tr("كل الموظفين")}</Button>
             <EmployeeCard key={creating ? 'new' : selected!.id} emp={creating ? null : selected} dir={d}
               onCreated={(id) => { setCreating(false); setSelectedId(id); }} onCancel={() => setCreating(false)} />
           </div>
@@ -84,7 +92,7 @@ function ExpiringCard({ items, onOpen }: { items: Directory['expiring']; onOpen:
   return (
     <Card padded={false}>
       <CardHeader title={tr("تنبيهات المستندات ({0})", items.length)} action={items.length > 4 && <Button size="sm" variant="ghost" onClick={() => setAll(!all)}>{all ? tr("أقل") : tr("عرض الكل")}</Button>} />
-      <div className="grid grid-cols-1 gap-px border-t border-line bg-line md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-px border-t border-line bg-line md:grid-cols-2 md:[&>:last-child:nth-child(odd)]:col-span-2">
         {shown.map((x) => (
           <button key={x.employeeId + x.field} type="button" onClick={() => onOpen(x.employeeId)} className="flex items-center gap-3 bg-surface px-5 py-3 text-right cursor-pointer hover:bg-chip/40">
             <Icon name="file" className={x.daysLeft < 0 ? 'text-bad' : 'text-warn'} />

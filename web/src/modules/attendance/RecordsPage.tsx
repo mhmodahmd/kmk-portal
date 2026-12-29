@@ -3,9 +3,11 @@ import { useEffect, useState } from 'react';
 import type { RecordRow } from '../../lib/types';
 import { dmy, formatTime, hm, kwDate, kwMonth } from '../../lib/format';
 import { useAction, useApi } from '../../lib/useApi';
-import { Badge, Card, EmptyState, ErrorBox, Loader } from '../../ui/Display';
-import { DataTable, MonthPicker, Pager, useTable } from '../../ui/Controls';
-import { Button, IconAction } from '../../ui/Button';
+import { Badge, Card, EmptyState, ErrorBox } from '../../ui/Display';
+import { DataTable, FilterBar, MonthPicker, Pager, TableSkeleton, useTable } from '../../ui/Controls';
+import { RowActions } from '../../ui/Menu';
+import { useViewState } from '../../lib/viewState';
+import { Button } from '../../ui/Button';
 import { Select, TextInput, Textarea } from '../../ui/Field';
 import { Dialog } from '../../ui/Overlay';
 import { ReasonDialog } from '../../ui/Decide';
@@ -19,28 +21,25 @@ const EMPTY_ROWS: RecordRow[] = [];
 const recordSortValue = (r: RecordRow, k: string) => (k === 'minutes' ? (r.outTs ? r.minutes : null) : k === 'inTs' || k === 'outTs' ? (r[k] ? toHm(r[k]) : null) : (r as unknown as Record<string, unknown>)[k]);
 
 export default function RecordsPage() {
-  const [month, setMonth] = useState(kwMonth());
-  const [emp, setEmp] = useState('');
+  const [month, setMonth] = useViewState('att.records.month', kwMonth());
+  const [emp, setEmp] = useViewState('att.records.emp', '');
   const [editing, setEditing] = useState<Partial<RecordRow> | null>(null);
   const [deleting, setDeleting] = useState<RecordRow | null>(null);
   const q = useApi<Records>('att.records', { month, employeeId: emp }, { placeholderData: (p) => p });
   const d = q.data;
-  const t = useTable(d?.rows || EMPTY_ROWS, { sort: { key: 'inTs', dir: 'desc' }, get: recordSortValue });
+  const t = useTable(d?.rows || EMPTY_ROWS, { name: 'att.records', sort: { key: 'inTs', dir: 'desc' }, get: recordSortValue });
   const del = useAction('att.record.delete', { invalidate: ['att.records', 'att.board', 'att.report'], success: tr("حُذف التسجيل") });
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end gap-3">
-        <MonthPicker value={month} onChange={setMonth} max={kwMonth()} />
-        <Select label={tr("الموظف")} className="w-[220px]" value={emp} onChange={(e) => setEmp(e.target.value)}
-          options={[{ value: '', label: tr("كل الموظفين") }, ...(d?.people || []).map((p) => ({ value: p.id, label: p.name }))]} />
-        <span className="flex-1" />
-        {d?.canEdit && <Button variant="primary" icon="plus" onClick={() => setEditing({ employeeId: emp, date: kwDate() })}>{tr("تسجيل يدوي")}</Button>}
-      </div>
+      <FilterBar id="att-rec" count={d && tr("{0} تسجيل", d.rows.length)}
+        lead={<MonthPicker value={month} onChange={setMonth} max={kwMonth()} />}
+        filters={[{ key: 'emp', label: tr("الموظف"), value: emp, onChange: setEmp, options: [{ value: '', label: tr("كل الموظفين") }, ...(d?.people || []).map((p) => ({ value: p.id, label: p.name }))] }]}
+        actions={d?.canEdit && <Button variant="primary" icon="plus" onClick={() => setEditing({ employeeId: emp, date: kwDate() })}>{tr("تسجيل يدوي")}</Button>} />
       {q.isError && <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />}
-      {!d ? <Loader /> : (
-        <Card padded={false} className="overflow-hidden">
-          {d.rows.length === 0 ? <EmptyState title={tr("لا تسجيلات في هذا الشهر")} /> : (
+      {!d ? <Card padded={false}><TableSkeleton cols={6} /></Card> : (
+        <Card padded={false}>
+          {d.rows.length === 0 ? <EmptyState icon="clock" title={tr("لا تسجيلات في هذا الشهر")} /> : (
             <DataTable sticky sort={t.sort} onSort={t.onSort} pager={<Pager {...t.pager} />} minWidth={900}
               head={[{ key: 'name', label: tr("الموظف") }, { key: 'date', label: tr("اليوم") }, { key: 'inTs', label: tr("الحضور") }, { key: 'outTs', label: tr("الانصراف") }, { key: 'minutes', label: tr("المدة") }, { key: 'source', label: tr("المصدر") }, tr("الموقع"), '']}>
               {t.rows.map((r) => (
@@ -52,14 +51,11 @@ export default function RecordsPage() {
                   <td className="num ltr text-right">{r.outTs ? hm(r.minutes) : '—'}</td>
                   <td>
                     {r.source === 'app' && !r.edited ? <span className="inline-flex items-center gap-1 text-muted">{(r.inVerified || r.outVerified) && <Icon name="fingerprint" size={16} />}{r.inVerified || r.outVerified ? tr("بصمة الجهاز") : tr("البصمة")}</span> :
-                      <span title={r.note} className="flex flex-col"><Badge tone="info">{r.source === 'correction' ? tr("تصحيح") : r.source === 'manual' ? tr("يدوي") : tr("معدّل")}</Badge><span className="text-[12px] text-muted">{r.editedBy}</span></span>}
+                      <span title={r.note} className="flex flex-col items-start"><Badge tone="info">{r.source === 'correction' ? tr("تصحيح") : r.source === 'manual' ? tr("يدوي") : tr("معدّل")}</Badge><span className="text-[12px] text-muted">{r.editedBy}</span></span>}
                   </td>
                   <td><MapLink loc={r.inLoc} /></td>
                   <td className="text-left whitespace-nowrap">
-                    {d.canEdit && <>
-                      <IconAction icon="edit" label={tr("تعديل")} onClick={() => setEditing(r)} />
-                      <IconAction icon="trash" label={tr("حذف")} danger onClick={() => setDeleting(r)} />
-                    </>}
+                    {d.canEdit && <RowActions label={tr("إجراءات التسجيل")} main={[{ icon: 'edit', label: tr("تعديل"), onClick: () => setEditing(r) }]} more={[{ icon: 'trash', label: tr("حذف التسجيل"), danger: true, onClick: () => setDeleting(r) }]} />}
                   </td>
                 </tr>
               ))}

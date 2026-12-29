@@ -7,7 +7,7 @@ import { readSheets } from '../../lib/xlsx';
 import { Badge, ErrorBox, Loader } from '../../ui/Display';
 import { Button, IconAction } from '../../ui/Button';
 import { DataTable } from '../../ui/Controls';
-import { Select, TextInput, Textarea } from '../../ui/Field';
+import { ChipPicker, Select, TextInput, Textarea } from '../../ui/Field';
 import { Dialog } from '../../ui/Overlay';
 import { Icon } from '../../ui/Icon';
 import { cx } from '../../ui/cx';
@@ -36,20 +36,7 @@ function PlanFields({ L, f, set, members = true }: { L: PlanLookups; f: PlanForm
         <TextInput label={tr("من تاريخ")} type="date" ltr value={f.startDate} onChange={(e) => set('startDate', e.target.value)} />
         <TextInput label={tr("إلى تاريخ")} type="date" ltr value={f.endDate} onChange={(e) => set('endDate', e.target.value)} hint={tr("التاريخان يفتحان المتابعة الأسبوعية")} />
       </div>
-      {members && (
-        <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-          <legend className="mb-1.5 text-[13px] font-medium">{tr("أعضاء الخطة من مستخدمي النظام")}</legend>
-          <div className="flex flex-wrap gap-1.5">
-            {L.users.filter((u) => u.id !== managerId).map((u) => {
-              const on = f.memberIds.includes(u.id);
-              return (
-                <button key={u.id} type="button" aria-pressed={on} onClick={() => set('memberIds', on ? f.memberIds.filter((x) => x !== u.id) : [...f.memberIds, u.id])}
-                  className={cx('h-8 rounded-full px-3 text-[13px] cursor-pointer', on ? 'bg-fg text-bg' : 'border border-line bg-surface')}>{u.name}</button>
-              );
-            })}
-          </div>
-        </fieldset>
-      )}
+      {members && <ChipPicker label={tr("أعضاء الخطة من مستخدمي النظام")} options={L.users.filter((u) => u.id !== managerId)} value={f.memberIds} onChange={(v) => set('memberIds', v)} />}
     </div>
   );
 }

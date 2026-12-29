@@ -6,6 +6,7 @@ import { Card, CardHeader, EmptyState, ErrorBox, Skeleton } from '../../ui/Displ
 import { Bars, Change, Kpi, Legend, MiniStats, PanelTitle, StackBar, TrendBars } from '../../ui/Dashboard';
 import { DirectionMark, DueText, LetterLine, StatusBadge } from './shared';
 import type { CorDashboard, LetterStatus, LetterView } from './types';
+import { DataTable } from '../../ui/Controls';
 
 const STATUS_BG: Record<LetterStatus, string> = {
   draft: 'bg-line-strong', in_review: 'bg-accent-soft', returned: 'bg-warn-bg', approved: 'bg-ok-bg', rejected: 'bg-bad', sent: 'bg-accent', received: 'bg-warn', replied: 'bg-ok', archived: 'bg-chip'
@@ -82,22 +83,18 @@ export default function CorDashboardPage() {
       <Card padded={false}>
         <CardHeader title={tr("آخر ما سُجّل")} action={<Link to="/correspondence/in" className="text-[13px] font-semibold text-accent-fg no-underline">{tr("الوارد")}</Link>} />
         {d.recent.length === 0 ? <p className="m-0 px-5 pb-4 text-[13px] text-muted">{tr("لا خطابات بعد")}</p> : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] border-collapse text-right">
-              <tbody className="[&>tr]:border-t [&>tr]:border-line [&_td]:px-4 [&_td]:py-2.5">
-                {d.recent.map((l: LetterView) => (
-                  <tr key={l.id} className="hover:bg-chip/40">
-                    <td className="whitespace-nowrap"><DirectionMark l={l} short /> <span className="num text-[13px]">{l.number}</span></td>
-                    <td><Link to={'/correspondence/' + l.id} className="font-semibold text-fg no-underline">{l.subject}</Link><div className="text-[12px] text-muted">{l.party}{l.category ? ' · ' + l.category : ''}</div></td>
-                    <td className="num whitespace-nowrap text-[13px]">{dmy(l.date)}</td>
-                    <td className="text-[13px]">{l.assigneeName}</td>
-                    <td><StatusBadge l={l} /></td>
-                    <td className="whitespace-nowrap"><DueText l={l} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable minWidth={680} title={1} head={[tr("الرقم"), tr("الموضوع"), tr("التاريخ"), tr("المسؤول"), tr("الحالة"), tr("موعد الرد")]}>
+            {d.recent.map((l: LetterView) => (
+              <tr key={l.id} className="hover:bg-chip/40">
+                <td className="whitespace-nowrap"><DirectionMark l={l} short /> <span className="num text-[13px]">{l.number}</span></td>
+                <td><Link to={'/correspondence/' + l.id} className="font-semibold text-fg no-underline">{l.subject}</Link><div className="text-[12px] text-muted">{l.party}{l.category ? ' · ' + l.category : ''}</div></td>
+                <td className="num whitespace-nowrap text-[13px]">{dmy(l.date)}</td>
+                <td className="text-[13px]">{l.assigneeName || '—'}</td>
+                <td><StatusBadge l={l} /></td>
+                <td className="whitespace-nowrap"><DueText l={l} /></td>
+              </tr>
+            ))}
+          </DataTable>
         )}
       </Card>
     </div>

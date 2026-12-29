@@ -8,7 +8,8 @@ import { Icon } from '../../ui/Icon';
 import { dmy } from '../../lib/format';
 import { Badge, Card, EmptyState, ErrorBox, Loader } from '../../ui/Display';
 import { Button } from '../../ui/Button';
-import { DataTable, SearchBox, Segmented, ViewToggle, useStoredView, type Sort } from '../../ui/Controls';
+import { DataTable, FilterBar, Segmented, ViewToggle, useStoredView, type Sort } from '../../ui/Controls';
+import { useViewState } from '../../lib/viewState';
 import { Select, TextInput, Textarea } from '../../ui/Field';
 import { Dialog } from '../../ui/Overlay';
 import { cx } from '../../ui/cx';
@@ -59,8 +60,8 @@ export function CentersPage() {
   const q = useApi<CenterView[]>('plt.centers', { platform });
   const [editing, setEditing] = useState<{ item: CenterView | null } | null>(null);
   const [mode, setMode] = useStoredView<CenterMode>('kmk.plt.centers.view', CENTER_MODES, 'cards');
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('');
+  const [search, setSearch] = useViewState('plt.centers.q', '');
+  const [status, setStatus] = useViewState('plt.centers.status', '');
   const [sort, setSort] = useState<Sort>({ key: 'name', dir: 'asc' });
   useEffect(() => { if (focus && q.data) document.getElementById('center-' + focus)?.scrollIntoView({ block: 'center' }); }, [focus, q.data, mode]);
   const pName = (id: string) => L?.platforms.find((p) => p.id === id)?.name || '';
@@ -105,22 +106,18 @@ export function CentersPage() {
       {q.isError ? <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} /> : !q.data ? <Loader /> : q.data.length === 0 ? (
         <Card><EmptyState title={tr("لا مراكز بعد")} body={tr("أضف المراكز التي تعمل داخل التطبيق، مثل مركز المعلم المتقن.")} /></Card>
       ) : (<>
-        <div className="flex flex-wrap items-center gap-3">
-          <SearchBox id="plt-centers-search" value={search} onChange={setSearch} placeholder={tr("بحث بالمركز أو المسؤول أو الراعي")} />
+        <FilterBar id="plt-centers-search" search={search} onSearch={setSearch} placeholder={tr("بحث بالمركز أو المسؤول أو الراعي")} count={tr("{0} من {1} مركز · المحصّل {2}", rows.length, q.data.length, kwd(total))}
+          lead={<Segmented label={tr("الحالة")} value={status} onChange={setStatus} options={statusOpts} />}
+          actions={<ViewToggle value={mode} onChange={setMode} options={[{ value: 'cards', icon: 'grid', label: tr("بطاقات") }, { value: 'rows', icon: 'list', label: tr("سطور") }]} />}>
           <label className="flex shrink-0 items-center gap-2 text-[13px] text-muted">
             {tr("ترتيب حسب")}
             <select value={preset} onChange={(e) => { const x = SORT_PRESETS.find((o) => o.key === e.target.value); if (x) setSort({ key: x.key, dir: x.dir }); }}
-              className="h-11 cursor-pointer rounded-lg border border-line bg-surface px-2 text-[14px] text-fg sm:h-10">
+              className="h-11 cursor-pointer rounded-lg border border-control bg-surface px-2 text-[14px] text-fg sm:h-[38px]">
               {!preset && <option value="">{tr("حسب العمود")}</option>}
               {SORT_PRESETS.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
             </select>
           </label>
-          <ViewToggle value={mode} onChange={setMode} options={[{ value: 'cards', icon: 'grid', label: tr("بطاقات") }, { value: 'rows', icon: 'menu', label: tr("سطور") }]} />
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Segmented label={tr("الحالة")} value={status} onChange={setStatus} options={statusOpts} />
-          <span className="text-[13px] text-muted">{tr("{0} من {1} مركز · المحصّل {2}", rows.length, q.data.length, kwd(total))}</span>
-        </div>
+        </FilterBar>
         {rows.length === 0 ? (
           <Card><EmptyState title={search.trim() ? tr("لا نتائج لـ «{0}»", search.trim()) : tr("لا مراكز بهذه الحالة")}
             action={filtered ? <Button variant="secondary" onClick={() => { setSearch(''); setStatus(''); }}>{tr("مسح التصفية")}</Button> : undefined} /></Card>
@@ -232,9 +229,9 @@ export function CampaignsPage() {
                 <td className="text-[13px]">{c.centerName || '—'}</td>
                 <td className="num whitespace-nowrap text-[12px]">{c.startDate ? dmy(c.startDate) : '—'}{c.endDate ? ' ← ' + dmy(c.endDate) : ''}</td>
                 <td><Badge tone={K_TONE[c.status]}>{c.statusLabel}</Badge></td>
-                <td className="num">{kwd(c.pledged)}</td>
-                <td className="num font-semibold">{kwd(c.collected)}</td>
-                <td className={c.remaining ? 'num text-warn' : 'num'}>{kwd(c.remaining)}</td>
+                <td className="num whitespace-nowrap">{kwd(c.pledged)}</td>
+                <td className="num whitespace-nowrap font-semibold">{kwd(c.collected)}</td>
+                <td className={c.remaining ? 'num whitespace-nowrap text-warn' : 'num whitespace-nowrap'}>{kwd(c.remaining)}</td>
                 <td className="text-[12px]">{c.sponsors.length ? c.sponsors.map((s) => <div key={s.projectId}><Link to={'/crm/projects/' + s.projectId} className="text-fg no-underline hover:underline">{s.clientName || s.projectName}</Link></div>) : <span className="text-muted">{tr("لا رعاة")}</span>}</td>
                 <td>{L?.isAccountant && <Button size="sm" variant="ghost" icon="edit" onClick={() => setEditing({ item: c })}>{tr("تعديل")}</Button>}</td>
               </tr>

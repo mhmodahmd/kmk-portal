@@ -29,7 +29,7 @@ export default function CompanyPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader eyebrow={tr("النظام")} title={tr("بيانات الشركة")} subtitle={tr("تظهر في رأس المطبوعات مثل السندات والكشوف.")} />
+      <PageHeader title={tr("بيانات الشركة")} subtitle={tr("تظهر في رأس المطبوعات مثل السندات والكشوف.")} />
       {q.isError && <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />}
       <Card className="max-w-2xl">
         {q.isPending ? <Loader /> : (

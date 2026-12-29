@@ -1,12 +1,14 @@
 import { RequestSteps } from '../../ui/Timeline';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { tr } from '../../lib/i18n';
 import { useAction, useApi } from '../../lib/useApi';
 import { relativeTime } from '../../lib/format';
 import { Avatar, Badge, Card, EmptyState, ErrorBox, ListRow, Loader } from '../../ui/Display';
 import { Button } from '../../ui/Button';
-import { DataTable, Pager, SearchBox, Segmented, useTable } from '../../ui/Controls';
+import { DataTable, FilterBar, Pager, Segmented, TableSkeleton, useTable } from '../../ui/Controls';
+import { Menu } from '../../ui/Menu';
+import { useViewState } from '../../lib/viewState';
 import { ReasonDialog } from '../../ui/Decide';
 import { Dialog, useToast } from '../../ui/Overlay';
 import { useOpenFile } from '../../ui/FileViewer';
@@ -77,8 +79,9 @@ export function CusRequestsPage() {
 /** السندات: الكل للمحاسب، وطلبات المستخدم وسندات عهده لغيره */
 export function VouchersPage() {
   const { staff, admin } = useCustodyRole();
-  const [type, setType] = useState<'' | 'payment' | 'receipt'>('');
-  const [search, setSearch] = useState('');
+  const [type, setType] = useViewState<'' | 'payment' | 'receipt'>('cus.vouchers.type', '');
+  const [status, setStatus] = useViewState('cus.vouchers.status', '');
+  const [search, setSearch] = useViewState('cus.vouchers.q', '');
   const [form, setForm] = useState<'' | 'request' | 'create'>('');
   const [acting, setActing] = useState<{ v: VoucherView; kind: 'reject' | 'cancel' } | null>(null);
   // من صفحة القرار (?sign=): اعتمد المحاسب السند هناك، فتُفتح نافذة رابط المدير مباشرة
@@ -95,6 +98,7 @@ export function VouchersPage() {
   const toast = useToast();
   const qc = useQueryClient();
   const [uploading, setUploading] = useState('');
+  const picker = useRef<HTMLInputElement>(null), pickFor = useRef('');
   const drive = !!lk.data?.drive;
   const attach = async (voucherId: string, file?: File) => {
     if (!file) return;
@@ -104,29 +108,30 @@ export function VouchersPage() {
     finally { setUploading(''); }
   };
   const openFile = useOpenFile();
-  const rows = useMemo(() => (q.data || []).filter((v) => (!type || v.type === type) && (!search || (v.number + ' ' + v.partyName + ' ' + v.reason).includes(search.trim()))), [q.data, type, search]);
-  const t = useTable(rows, { sort: { key: 'date', dir: 'desc' } });
+  const rows = useMemo(() => (q.data || []).filter((v) => (!type || v.type === type) && (!status || v.status === status) && (!search || (v.number + ' ' + v.partyName + ' ' + v.reason).includes(search.trim()))), [q.data, type, status, search]);
+  const statuses = useMemo(() => [...new Map((q.data || []).map((v) => [v.status as string, v.statusLabel])).entries()].map(([value, label]) => ({ value, label })), [q.data]);
+  const t = useTable(rows, { name: 'cus.vouchers', sort: { key: 'date', dir: 'desc' } });
   if (q.isError) return <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />;
   return (
     <div className="flex flex-col gap-4">
-      <Card className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <SearchBox id="v-q" value={search} onChange={setSearch} placeholder={tr("بحث بالرقم أو الاسم أو البيان")} />
+      <FilterBar id="v-q" search={search} onSearch={setSearch} placeholder={tr("بحث بالرقم أو الاسم أو البيان")} count={q.data && tr("{0} سند", rows.length)}
+        lead={<Segmented label={tr("نوع السند")} value={type} onChange={setType} options={[{ value: '', label: tr("الكل") }, { value: 'payment', label: tr("صرف") }, { value: 'receipt', label: tr("قبض") }]} />}
+        filters={[statuses.length > 1 && { key: 'status', label: tr("الحالة"), value: status, onChange: setStatus, options: [{ value: '', label: tr("الكل") }, ...statuses] }]}
+        actions={<>
           <Button icon="plus" onClick={() => setForm('request')}>{tr("طلب سند")}</Button>
           {staff && <Button variant="primary" icon="plus" onClick={() => setForm('create')}>{tr("إصدار سند")}</Button>}
-        </div>
-        <Segmented label={tr("نوع السند")} value={type} onChange={setType} options={[{ value: '', label: tr("الكل") }, { value: 'payment', label: tr("صرف") }, { value: 'receipt', label: tr("قبض") }]} />
-      </Card>
+        </>} />
+      <input ref={picker} type="file" accept={ACCEPT} className="hidden" aria-label={tr("إرفاق ملف بالسند")} onChange={(ev) => { attach(pickFor.current, ev.target.files?.[0]); ev.target.value = ''; }} />
       <Card padded={false}>
-        {q.isPending ? <Loader /> : rows.length === 0 ? <EmptyState title={tr("لا سندات")} /> : (
-          <DataTable sticky sort={t.sort} onSort={t.onSort} pager={<Pager {...t.pager} />} minWidth={900}
+        {q.isPending ? <TableSkeleton cols={6} /> : rows.length === 0 ? <EmptyState icon="receipt" title={search.trim() || type || status ? tr("لا سندات تطابق التصفية") : tr("لا سندات")} /> : (
+          <DataTable sticky sort={t.sort} onSort={t.onSort} pager={<Pager {...t.pager} />} minWidth={1060}
             head={[{ key: 'number', label: tr("السند") }, { key: 'date', label: tr("التاريخ") }, { key: 'partyName', label: tr("الطرف") }, { key: 'reason', label: tr("البيان") }, { key: 'amount', label: tr("المبلغ") }, { key: 'statusLabel', label: tr("الحالة") }, '']}>
             {t.rows.map((v) => (
               <tr key={v.id}>
-                <td><span className="font-semibold">{v.typeLabel}</span><div className="text-[12px] text-muted num">{v.number || '—'}</div></td>
+                <td><span className="font-semibold">{v.typeLabel}</span><div className="whitespace-nowrap text-[12px] text-muted num">{v.number || '—'}</div></td>
                 <td className="num whitespace-nowrap">{dateLabel(v.date)}</td>
                 <td>{v.partyName}</td>
-                <td className="max-w-[280px]"><div className="truncate" title={v.reason}>{v.reason}</div>{v.custodyId && <Link to={'/custody/' + v.custodyId} className="text-[12px] text-accent-fg no-underline">{v.custodyId}</Link>}
+                <td className="max-w-[280px]"><div className="line-clamp-2" title={v.reason}>{v.reason}</div>{v.custodyId && <Link to={'/custody/' + v.custodyId} className="text-[12px] text-accent-fg no-underline">{v.custodyId}</Link>}
                   {v.attachments.length > 0 && (
                     <div className="mt-1 flex flex-wrap gap-1">
                       {v.attachments.map((a) => (
@@ -137,7 +142,7 @@ export function VouchersPage() {
                       ))}
                     </div>
                   )}</td>
-                <td><Money fils={v.amount} strong /></td>
+                <td data-lead><Money fils={v.amount} strong /></td>
                 <td>
                   <Badge tone={V_TONE[v.status]}>{v.statusLabel}</Badge>
                   {v.status === 'requested' && !v.canApprove && lk.data?.companyAccountantName && <div className="mt-1 text-[12px] text-muted">{tr("يعتمده {0}", lk.data.companyAccountantName)}</div>}
@@ -145,18 +150,19 @@ export function VouchersPage() {
                   {v.status === 'signing' && v.signLink && <div className="mt-1 text-[12px] text-muted">{v.signLink.status === 'open' ? tr("أُرسل الرابط للمدير") : v.signLink.status === 'rejected' ? tr("رفض المدير: {0}", v.signLink.rejectReason) : v.signLink.status === 'expired' ? tr("انتهت صلاحية الرابط") : ''}</div>}
                   {v.status === 'active' && <div className="mt-1 text-[12px] text-muted">{v.signed ? tr("اعتمده المدير") : tr("بلا توقيع المدير (قبل التحديث)")}</div>}
                 </td>
-                <td className="text-left whitespace-nowrap">
-                  {v.number && <Link to={'/custody/print/voucher/' + v.id} className="inline-flex min-h-11 items-center gap-1 px-2 text-accent-fg no-underline sm:min-h-8"><Icon name="printer" size={16} />{tr("طباعة")}</Link>}
-                  {v.canAttach && drive && (
-                    <label className="inline-flex min-h-11 cursor-pointer items-center gap-1 px-2 text-accent-fg sm:min-h-8">
-                      <Icon name={uploading === v.id ? 'refresh' : 'file'} size={16} />{uploading === v.id ? tr("جارٍ الرفع") : tr("إرفاق")}
-                      <input type="file" accept={ACCEPT} className="sr-only" disabled={!!uploading} onChange={(ev) => { attach(v.id, ev.target.files?.[0]); ev.target.value = ''; }} />
-                    </label>
-                  )}
-                  {v.canApprove && <Button size="sm" variant="ghost" icon="check" loading={approve.isPending} onClick={() => approve.mutate({ id: v.id })}>{tr("اعتماد المحاسب")}</Button>}
-                  {staff && v.status === 'signing' && <Button size="sm" variant="secondary" icon="key" onClick={() => setSigningId(v.id)}>{v.chain?.wf && (v.chain.wf.status === 'running' || v.chain.wf.status === 'returned') ? tr("اعتماد الإدارة") : tr("رابط المدير")}</Button>}
-                  {v.canApprove && <Button size="sm" variant="ghost" icon="x" onClick={() => setActing({ v, kind: 'reject' })}>{tr("رفض")}</Button>}
-                  {(admin && (v.status === 'active' || v.status === 'signing' || v.status === 'requested')) && <Button size="sm" variant="ghost" icon="trash" onClick={() => setActing({ v, kind: 'cancel' })}>{tr("إلغاء السند")}</Button>}
+                <td className="whitespace-nowrap">
+                  <span className="flex items-center justify-end gap-1 max-sm:flex-wrap max-sm:justify-start">
+                    {/* ما ينتظر المستخدم زر ظاهر، والطباعة والمرفقات والإلغاء في القائمة */}
+                    {v.canApprove && <Button size="sm" variant="primary" icon="check" loading={approve.isPending && approve.variables?.id === v.id} onClick={() => approve.mutate({ id: v.id })}>{tr("اعتماد المحاسب")}</Button>}
+                    {v.canApprove && <Button size="sm" variant="danger-outline" icon="x" onClick={() => setActing({ v, kind: 'reject' })}>{tr("رفض")}</Button>}
+                    {staff && v.status === 'signing' && <Button size="sm" variant="secondary" icon="key" onClick={() => setSigningId(v.id)}>{v.chain?.wf && (v.chain.wf.status === 'running' || v.chain.wf.status === 'returned') ? tr("اعتماد الإدارة") : tr("رابط المدير")}</Button>}
+                    {uploading === v.id && <span className="text-[12px] text-muted">{tr("جارٍ الرفع")}</span>}
+                    <Menu label={tr("إجراءات السند {0}", v.number || v.typeLabel)} items={[
+                      !!v.number && { label: tr("طباعة"), icon: 'printer', to: '/custody/print/voucher/' + v.id },
+                      v.canAttach && drive && { label: tr("إرفاق ملف"), icon: 'paperclip', disabled: !!uploading, onClick: () => { pickFor.current = v.id; picker.current?.click(); } },
+                      admin && (v.status === 'active' || v.status === 'signing' || v.status === 'requested') && { label: tr("إلغاء السند"), icon: 'trash', danger: true, divider: true, onClick: () => setActing({ v, kind: 'cancel' }) }
+                    ]} />
+                  </span>
                 </td>
               </tr>
             ))}

@@ -71,7 +71,7 @@ export default function UsersPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader eyebrow={tr("النظام")} title={tr("المستخدمون والأدوار")}
+      <PageHeader title={tr("المستخدمون والأدوار")}
         actions={<Button variant="primary" icon="plus" onClick={() => { setCreating(true); setSelectedId(null); }}>{tr("مستخدم جديد")}</Button>} />
       {q.isError && <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />}
 
@@ -102,7 +102,8 @@ export default function UsersPage() {
                         <span className="ltr text-right text-[12px] text-muted">{u.username}</span>
                       </span>
                       <span className="hidden max-w-[280px] flex-wrap justify-end gap-1 md:flex">
-                        {tags.length ? tags.map((t) => <Badge key={t} tone="info">{t}</Badge>) : <Badge>{tr("بلا أدوار")}</Badge>}
+                        {tags.length ? tags.slice(0, 3).map((t, i) => <Badge key={t} tone={u.isSuperAdmin && i === 0 ? 'info' : 'neutral'}>{t}</Badge>) : <Badge>{tr("بلا أدوار")}</Badge>}
+                        {tags.length > 3 && <span title={tags.slice(3).join('\n')}><Badge>+{tags.length - 3}</Badge></span>}
                       </span>
                       {!u.active ? <Badge>{tr("معطّل")}</Badge> : u.locked ? <Badge tone="bad">{tr("مقفل")}</Badge> : u.mustChangePassword ? <Badge tone="warn">{tr("لم يدخل بعد")}</Badge> : null}
                     </button>

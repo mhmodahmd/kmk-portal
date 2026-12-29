@@ -6,7 +6,7 @@ import { dmy } from '../../lib/format';
 import { Badge, ListRow } from '../../ui/Display';
 import { TimelineMini } from '../../ui/Timeline';
 import { Button } from '../../ui/Button';
-import { Checkbox, Select, TextInput, Textarea } from '../../ui/Field';
+import { Checkbox, ChipPicker, MoreFields, Select, TextInput, Textarea } from '../../ui/Field';
 import { Dialog } from '../../ui/Overlay';
 import { ViewToggle } from '../../ui/Controls';
 import { Icon } from '../../ui/Icon';
@@ -44,7 +44,7 @@ export function useTaskMode(): [TaskMode, (m: TaskMode) => void] {
 
 /** زرّا تبديل طريقة العرض */
 export function ModeToggle({ value, onChange }: { value: TaskMode; onChange: (m: TaskMode) => void }) {
-  return <ViewToggle value={value} onChange={onChange} options={[{ value: 'list', icon: 'menu', label: tr("قائمة") }, { value: 'board', icon: 'grid', label: tr("لوحة") }]} />;
+  return <ViewToggle value={value} onChange={onChange} options={[{ value: 'list', icon: 'list', label: tr("قائمة") }, { value: 'board', icon: 'board', label: tr("لوحة") }]} />;
 }
 
 const S_TONE: Record<TaskStatus, 'neutral' | 'info' | 'warn' | 'ok' | 'bad'> = { todo: 'neutral', doing: 'info', review: 'warn', done: 'ok', cancelled: 'bad' };
@@ -93,8 +93,8 @@ export function TaskRow({ t, today, showAssignee, onToggle }: { t: TaskView; tod
           {showAssignee && <span className="inline-flex items-center gap-1"><Icon name="user" size={13} />{t.assigneeName}</span>}
           {t.projectName && <span>{t.projectName}</span>}
           {t.planName && <span className="inline-flex items-center gap-1"><Icon name="briefcase" size={13} />{t.planName}</span>}
-          {t.checklistTotal > 0 && <span className="num">{t.checklistDone}/{t.checklistTotal}</span>}
-          {t.commentsCount > 0 && <span className="num">💬 {t.commentsCount}</span>}
+          {t.checklistTotal > 0 && <span className="num inline-flex items-center gap-1" title={tr("قائمة التحقق")}><Icon name="list" size={13} />{t.checklistDone}/{t.checklistTotal}</span>}
+          {t.commentsCount > 0 && <span className="num inline-flex items-center gap-1" title={tr("التعليقات")}><Icon name="chat" size={13} />{t.commentsCount}</span>}
           {t.recurrenceLabel && <span className="inline-flex items-center gap-1"><Icon name="refresh" size={13} />{t.recurrenceLabel}</span>}
           {t.status === 'review' && <ReviewMini t={t} />}
         </span>
@@ -110,11 +110,17 @@ export function TaskRow({ t, today, showAssignee, onToggle }: { t: TaskView; tod
 
 /** إنجاز/إعادة فتح من القائمة، مع رسالة عند الإرسال للمراجعة */
 export function useToggleDone() {
+  const before = useRef(new Map<string, TaskStatus>());
   const act = useAction<{ id: string; status: TaskStatus }, TaskView>('tsk.status', {
     invalidate: TASK_KEYS,
-    success: (r) => (r.review ? tr("أُرسلت للمراجعة") : r.status === 'done' ? (r.nextNumber ? tr("أُنجزت، وأُنشئت المهمة التالية {0}", r.nextNumber) : tr("أُنجزت المهمة")) : tr("أُعيد فتح المهمة"))
+    success: (r) => (r.review ? tr("أُرسلت للمراجعة") : r.status === 'done' ? (r.nextNumber ? tr("أُنجزت، وأُنشئت المهمة التالية {0}", r.nextNumber) : tr("أُنجزت المهمة")) : tr("أُعيد فتح المهمة")),
+    // التراجع للإنجاز المباشر فقط: المرسلة للمراجعة قد تبدأ سلسلة، والمتكررة أنشأت مهمة تالية
+    undo: (r) => {
+      const was = before.current.get(r.id);
+      return r.status === 'done' && !r.review && !r.nextNumber && was && was !== 'done' ? () => act.mutate({ id: r.id, status: was }) : undefined;
+    }
   });
-  return (t: TaskView) => act.mutate({ id: t.id, status: t.status === 'done' ? 'doing' : 'done' });
+  return (t: TaskView) => { before.current.set(t.id, t.status); act.mutate({ id: t.id, status: t.status === 'done' ? 'doing' : 'done' }); };
 }
 
 export interface TaskDraft {
@@ -184,11 +190,6 @@ export function TaskDialog({ open, onClose, initial, onSaved }: { open: boolean;
         <Button variant="ghost" onClick={onClose}>{tr("تراجع")}</Button></>}>
       <div className="flex flex-col gap-3">
         <TextInput label={tr("العنوان")} required value={f.title || ''} onChange={(e) => set('title', e.target.value)} maxLength={160} autoFocus />
-        <Textarea label={tr("الوصف (اختياري)")} value={f.description || ''} onChange={(e) => set('description', e.target.value)} maxLength={4000} />
-        {canPrivate && !inPlan && (
-          <Checkbox label={tr("مهمة خاصة")} description={tr("لا يراها غيرك: لا مديرك ولا مدير المهام ولا مدير النظام. تُسند إليك بلا متابعين وتُنجز بلا مراجعة.")}
-            checked={isPrivate} onChange={(v) => setF((x) => ({ ...x, private: v }))} />
-        )}
         {inPlan && planQ.isError && <div role="alert" className="rounded-lg bg-bad-bg px-3 py-2.5 text-bad">{(planQ.error as Error).message}</div>}
         <div className="grid gap-3 sm:grid-cols-2">
           {inPlan && <Select label={tr("المحور")} value={f.sectionId || ''} onChange={(e) => set('sectionId', e.target.value)}
@@ -196,59 +197,45 @@ export function TaskDialog({ open, onClose, initial, onSaved }: { open: boolean;
           {!isPrivate && <Select label={tr("المسؤول")} value={f.assigneeId || (inPlan ? defaultAssignee : me)} onChange={(e) => set('assigneeId', e.target.value)}
             hint={inPlan ? tr("من أعضاء الخطة: تظهر المهمة عنده ويحدّث حالتها") : undefined}
             options={people.map((p) => ({ value: p.id, label: p.id === me ? tr("{0} (أنا)", p.name) : p.name }))} />}
+          <TextInput label={tr("الموعد")} type="date" ltr value={f.dueDate || ''} onChange={(e) => set('dueDate', e.target.value)} />
           <Select label={tr("الأولوية")} value={f.priority || 'normal'} onChange={(e) => set('priority', e.target.value)}
             options={(L?.priorities || []).map((p) => ({ value: p.id, label: p.label }))} />
-          <TextInput label={tr("الموعد")} type="date" ltr value={f.dueDate || ''} onChange={(e) => set('dueDate', e.target.value)} />
-          <TextInput label={tr("تاريخ البدء (اختياري)")} type="date" ltr value={f.startDate || ''} onChange={(e) => set('startDate', e.target.value)} />
           {(L?.projects.length || 0) > 0 && (
             <Select label={tr("المشروع")} value={f.projectId || ''} onChange={(e) => set('projectId', e.target.value)}
               options={[{ value: '', label: tr("بلا مشروع") }, ...(L?.projects || []).map((p) => ({ value: p.id, label: p.name }))]} />
           )}
-          {L?.isManager && (
-            <Select label={tr("التكرار")} value={f.recurrence || ''} onChange={(e) => set('recurrence', e.target.value)}
-              hint={f.recurrence ? tr("عند إنجازها تُنشأ التالية تلقائياً") : undefined}
-              options={[{ value: '', label: tr("لا تتكرر") }, ...(L?.freqs || []).map((p) => ({ value: p.id, label: p.label }))]} />
-          )}
         </div>
-        {inPlan && (
-          <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-            <legend className="mb-1.5 text-[13px] font-medium">{tr("المنفّذون")}</legend>
-            <div className="flex flex-wrap gap-1.5">
-              {team.map((p) => {
-                const on = performers.includes(p.id);
-                return (
-                  <button key={p.id} type="button" aria-pressed={on} onClick={() => set('performers', on ? performers.filter((x) => x !== p.id) : [...performers, p.id])}
-                    className={cx('h-8 rounded-full px-3 text-[13px] cursor-pointer', on ? 'bg-fg text-bg' : 'border border-line bg-surface')}>{p.name}</button>
-                );
-              })}
-            </div>
-            <span className="text-[12px] text-muted">{tr("من يعمل على المهمة فعلاً. الأعضاء من خارج النظام تضيفهم من «الأعضاء الخارجيون» في صفحة الخطة.")}</span>
-          </fieldset>
-        )}
-        {!inPlan && (linkTypes.length > 0 || f.linkedType) && (
+        {inPlan && <ChipPicker label={tr("المنفّذون")} options={team} value={performers} onChange={(v) => set('performers', v)}
+          hint={tr("من يعمل على المهمة فعلاً. الأعضاء من خارج النظام تضيفهم من «الأعضاء الخارجيون» في صفحة الخطة.")} />}
+        <Textarea label={tr("الوصف (اختياري)")} value={f.description || ''} onChange={(e) => set('description', e.target.value)} maxLength={4000} />
+        {!editing && <Textarea label={tr("القائمة الفرعية (بند في كل سطر، اختياري)")} value={checks} onChange={(e) => setChecks(e.target.value)} className="[&_textarea]:min-h-[64px]" />}
+        <MoreFields open={!!(initial.private || initial.startDate || initial.recurrence || initial.linkedId || initial.watchers?.length)}
+          summary={[tr("تاريخ البدء"), L?.isManager && tr("التكرار"), !inPlan && tr("الربط بعميل أو عهدة"), !inPlan && tr("المتابعون"), canPrivate && !inPlan && tr("مهمة خاصة")].filter(Boolean).join('، ')}>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Select label={tr("مرتبطة بـ")} value={f.linkedType || ''} onChange={(e) => setF((x) => ({ ...x, linkedType: e.target.value, linkedId: '', linkedLabel: '' }))}
-              options={[{ value: '', label: tr("بلا ربط") }, ...linkTypes.map((k) => ({ value: k, label: LINK_LABELS[k] }))]}
-              hint={tr("تظهر المهمة في صفحة العميل أو العهدة أو الموظف المرتبط")} />
-            {f.linkedType && (
-              <Select label={LINK_LABELS[f.linkedType as LinkType] || tr("العنصر")} required value={f.linkedId || ''} options={linkOptions}
-                onChange={(e) => { const o = linkOptions.find((x) => x.value === e.target.value); setF((x) => ({ ...x, linkedId: e.target.value, linkedLabel: o?.label || '' })); }} />
+            <TextInput label={tr("تاريخ البدء (اختياري)")} type="date" ltr value={f.startDate || ''} onChange={(e) => set('startDate', e.target.value)} />
+            {L?.isManager && (
+              <Select label={tr("التكرار")} value={f.recurrence || ''} onChange={(e) => set('recurrence', e.target.value)}
+                hint={f.recurrence ? tr("عند إنجازها تُنشأ التالية تلقائياً") : undefined}
+                options={[{ value: '', label: tr("لا تتكرر") }, ...(L?.freqs || []).map((p) => ({ value: p.id, label: p.label }))]} />
             )}
           </div>
-        )}
-        {!isPrivate && !inPlan && <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-          <legend className="mb-1.5 text-[13px] font-medium">{tr("المتابعون")}</legend>
-          <div className="flex flex-wrap gap-1.5">
-            {(L?.everyone || []).filter((p) => p.id !== (f.assigneeId || me)).map((p) => {
-              const on = watchers.includes(p.id);
-              return (
-                <button key={p.id} type="button" aria-pressed={on} onClick={() => set('watchers', on ? watchers.filter((x) => x !== p.id) : [...watchers, p.id])}
-                  className={cx('h-8 rounded-full px-3 text-[13px] cursor-pointer', on ? 'bg-fg text-bg' : 'border border-line bg-surface')}>{p.name}</button>
-              );
-            })}
-          </div>
-        </fieldset>}
-        {!editing && <Textarea label={tr("القائمة الفرعية (بند في كل سطر، اختياري)")} value={checks} onChange={(e) => setChecks(e.target.value)} className="[&_textarea]:min-h-[64px]" />}
+          {!inPlan && (linkTypes.length > 0 || f.linkedType) && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Select label={tr("مرتبطة بـ")} value={f.linkedType || ''} onChange={(e) => setF((x) => ({ ...x, linkedType: e.target.value, linkedId: '', linkedLabel: '' }))}
+                options={[{ value: '', label: tr("بلا ربط") }, ...linkTypes.map((k) => ({ value: k, label: LINK_LABELS[k] }))]}
+                hint={tr("تظهر المهمة في صفحة العميل أو العهدة أو الموظف المرتبط")} />
+              {f.linkedType && (
+                <Select label={LINK_LABELS[f.linkedType as LinkType] || tr("العنصر")} required value={f.linkedId || ''} options={linkOptions}
+                  onChange={(e) => { const o = linkOptions.find((x) => x.value === e.target.value); setF((x) => ({ ...x, linkedId: e.target.value, linkedLabel: o?.label || '' })); }} />
+              )}
+            </div>
+          )}
+          {!isPrivate && !inPlan && <ChipPicker label={tr("المتابعون")} options={(L?.everyone || []).filter((p) => p.id !== (f.assigneeId || me))} value={watchers} onChange={(v) => set('watchers', v)} />}
+          {canPrivate && !inPlan && (
+            <Checkbox label={tr("مهمة خاصة")} description={tr("لا يراها غيرك: لا مديرك ولا مدير المهام ولا مدير النظام. تُسند إليك بلا متابعين وتُنجز بلا مراجعة.")}
+              checked={isPrivate} onChange={(v) => setF((x) => ({ ...x, private: v }))} />
+          )}
+        </MoreFields>
         {error && <div role="alert" className="rounded-lg bg-bad-bg px-3 py-2.5 text-bad">{error}</div>}
       </div>
     </Dialog>

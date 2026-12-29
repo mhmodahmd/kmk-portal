@@ -1,13 +1,13 @@
 import { tr } from '../../lib/i18n';
-import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import type { AuditRow } from '../../lib/types';
 import { dmy, formatDateTime } from '../../lib/format';
 import { kwd } from '../custody/shared';
-import { Card, EmptyState, ErrorBox, PageHeader, Skeleton } from '../../ui/Display';
-import { Button } from '../../ui/Button';
-import { SearchBox, Segmented } from '../../ui/Controls';
+import { Badge, Card, EmptyState, ErrorBox, PageHeader } from '../../ui/Display';
+import { DataTable, FilterBar, Pager, TableSkeleton } from '../../ui/Controls';
+import { useViewState } from '../../lib/viewState';
+import { useDebounced } from '../../lib/useDebounced';
 
 /** كل إجراءات Audit.log في الخادم بأسمائها المقروءة */
 const ACTIONS: Record<string, string> = {
@@ -70,66 +70,44 @@ const MODULES: { value: string; label: string }[] = [
 ];
 const MODULE_LABEL: Record<string, string> = Object.fromEntries(MODULES.filter((m) => m.value).map((m) => [m.value, m.label]));
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-|^[0-9a-f-]{20,}$/i;
+
 export default function AuditPage() {
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState('');
-  const [q, setQ] = useState('');
-  const [module, setModule] = useState('');
+  const [page, setPage] = useViewState('audit.page', 1);
+  const [size, setSize] = useViewState('audit.size', 25);
+  const [search, setSearch] = useViewState('audit.q', '');
+  const [module, setModule] = useViewState('audit.module', '');
+  const q = useDebounced(search.trim());
   const res = useQuery({
-    queryKey: ['audit.list', page, q, module],
-    queryFn: () => api<{ total: number; page: number; pageSize: number; rows: AuditRow[] }>('audit.list', { page, pageSize: 30, q, module: module || undefined }),
+    queryKey: ['audit.list', page, size, q, module],
+    queryFn: () => api<{ total: number; page: number; pageSize: number; rows: AuditRow[] }>('audit.list', { page, pageSize: size, q, module: module || undefined }),
     placeholderData: keepPreviousData
   });
   const pages = res.data ? Math.max(1, Math.ceil(res.data.total / res.data.pageSize)) : 1;
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader eyebrow={tr("النظام")} title={tr("سجل العمليات")} subtitle={tr("كل تعديل في البوابة: من، ماذا، ومتى.")} />
+      <PageHeader title={tr("سجل العمليات")} subtitle={tr("كل تعديل في البوابة: من، ماذا، ومتى.")} />
       {res.isError && <ErrorBox message={(res.error as Error).message} onRetry={() => res.refetch()} />}
-      <Card padded={false} className="overflow-hidden">
-        <div className="flex flex-col gap-3 border-b border-line p-3.5">
-          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); setPage(1); setQ(search); }}>
-            <SearchBox id="audit-search" value={search} onChange={setSearch} placeholder={tr("ابحث باسم المستخدم أو الإجراء أو المعرّف")} />
-            <Button type="submit">{tr("بحث")}</Button>
-          </form>
-          <Segmented label={tr("الوحدة")} value={module} onChange={(v) => { setModule(v); setPage(1); }} options={MODULES} />
-        </div>
-        {res.isPending ? <div className="flex flex-col gap-3 p-5">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-8" />)}</div> :
-          !res.data?.rows.length ? <EmptyState title={q || module ? tr("لا نتائج تطابق التصفية") : tr("لا عمليات بعد")} body={q || module ? undefined : tr("ستظهر هنا كل التعديلات فور حدوثها.")} /> : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[720px] border-collapse">
-                <thead>
-                  <tr className="bg-bg text-right text-[12px] text-muted">
-                    <th className="px-5 py-2.5 font-medium">{tr("الوقت")}</th>
-                    <th className="px-5 py-2.5 font-medium">{tr("المستخدم")}</th>
-                    <th className="px-5 py-2.5 font-medium">{tr("الوحدة")}</th>
-                    <th className="px-5 py-2.5 font-medium">{tr("الإجراء")}</th>
-                    <th className="px-5 py-2.5 font-medium">{tr("التفاصيل")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {res.data.rows.map((r) => (
-                    <tr key={r.id} className="border-t border-line align-top">
-                      <td className="num whitespace-nowrap px-5 py-3 text-muted">{formatDateTime(r.ts)}</td>
-                      <td className="px-5 py-3 font-medium">{r.userName || '—'}</td>
-                      <td className="px-5 py-3 text-[13px] text-muted">{MODULE_LABEL[r.module] || r.module}</td>
-                      <td className="px-5 py-3">{ACTIONS[r.action] || r.action}{r.entityId && <span className="ms-1.5 text-[12px] text-muted num">{r.entityId}</span>}</td>
-                      <td className="max-w-[380px] px-5 py-3 text-[13px] text-muted">{describe(r.details)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+      <FilterBar id="audit-search" search={search} onSearch={(v) => { setSearch(v); setPage(1); }} placeholder={tr("ابحث باسم المستخدم أو الإجراء أو المعرّف")} count={res.data && tr("{0} عملية", res.data.total.toLocaleString('en-US'))}
+        filters={[{ key: 'module', label: tr("الوحدة"), value: module, onChange: (v) => { setModule(v); setPage(1); }, options: MODULES }]} />
+      <Card padded={false} className={res.isPlaceholderData ? 'opacity-60' : undefined}>
+        {res.isPending ? <TableSkeleton cols={5} /> :
+          !res.data?.rows.length ? <EmptyState icon="audit" title={q || module ? tr("لا نتائج تطابق التصفية") : tr("لا عمليات بعد")} body={q || module ? undefined : tr("ستظهر هنا كل التعديلات فور حدوثها.")} /> : (
+            <DataTable minWidth={760} title={2} head={[tr("الوقت"), tr("المستخدم"), tr("الإجراء"), tr("الوحدة"), tr("التفاصيل")]}
+              pager={<Pager page={page} pages={pages} total={res.data.total} size={size} onPage={setPage} onSize={(n) => { setSize(n); setPage(1); }} />}>
+              {res.data.rows.map((r) => (
+                <tr key={r.id} className="align-top">
+                  <td className="num whitespace-nowrap text-[13px] text-muted">{formatDateTime(r.ts)}</td>
+                  <td className="font-medium">{r.userName || '—'}</td>
+                  {/* المعرّف الداخلي الطويل لا يفيد القارئ: يبقى في التلميح، ويظهر ما له معنى (رقم عهدة أو سند) */}
+                  <td title={r.entityId || undefined}>{ACTIONS[r.action] || r.action}{r.entityId && !UUID.test(r.entityId) && <span className="num ms-1.5 text-[12px] text-muted">{r.entityId}</span>}</td>
+                  <td><Badge>{MODULE_LABEL[r.module] || r.module}</Badge></td>
+                  <td className="max-w-[420px] text-[13px] text-muted">{describe(r.details)}</td>
+                </tr>
+              ))}
+            </DataTable>
           )}
-        {pages > 1 && (
-          <div className="flex items-center justify-between border-t border-line px-5 py-3 text-[13px]">
-            <span className="text-muted">{tr("صفحة {0} من {1}", page, pages)}</span>
-            <div className="flex gap-2">
-              <Button size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>{tr("السابق")}</Button>
-              <Button size="sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>{tr("التالي")}</Button>
-            </div>
-          </div>
-        )}
       </Card>
     </div>
   );

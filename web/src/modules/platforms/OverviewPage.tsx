@@ -12,6 +12,7 @@ import { DashboardSkeleton } from '../correspondence/CorDashboardPage';
 import { PeriodPicker, periodLabel } from './PeriodPicker';
 import { pltLink, usePlatform, usePltLookups } from './shared';
 import type { PltDashboard } from './types';
+import { DataTable } from '../../ui/Controls';
 
 const SERIES = [{ key: 'sales', label: tr("مبيعات التطبيق (صافي)"), color: 'var(--c-accent)' }, { key: 'sponsorship', label: tr("الرعايات والعقود"), color: 'var(--c-ok)' }];
 const short = (f: number) => (f / 1000).toLocaleString('en-US', { maximumFractionDigits: 0 });
@@ -174,7 +175,7 @@ export default function PltOverviewPage() {
           <CardHeader title={tr("المسابقات والتحديات الجارية")} action={<Link to={pltLink('/platforms/campaigns', platform)} className="text-[13px] font-semibold text-accent-fg no-underline">{tr("الكل")}</Link>} />
           {d.campaigns.length === 0 ? <p className="m-0 px-5 pb-4 text-[13px] text-muted">{selCtrs.length ? tr("لا مسابقات جارية أو مخططة في المراكز المختارة.") : tr("لا مسابقات جارية أو مخططة.")}</p> : d.campaigns.map((c) => (
             <Link key={c.id} to={pltLink('/platforms/campaigns', platform)} className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3 text-fg no-underline first:border-t-0 hover:bg-chip/40">
-              <span className="flex min-w-0 flex-1 flex-col">
+              <span className="flex min-w-0 flex-[1_1_170px] flex-col">
                 <span className="font-semibold">{c.name}</span>
                 <span className="text-[12px] text-muted">{[c.kindLabel, c.centerName, c.endDate ? tr("حتى {0}", dmy(c.endDate)) : ''].filter(Boolean).join(' · ')}</span>
               </span>
@@ -190,22 +191,17 @@ export default function PltOverviewPage() {
       {d.clients.length > 0 && (
         <Card padded={false}>
           <CardHeader title={tr("الجهات والرعاة · التحصيل")} />
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[560px] border-collapse text-right text-[13px]">
-              <thead><tr className="text-muted [&>th]:px-4 [&>th]:py-2 [&>th]:font-semibold"><th>{tr("الجهة")}</th><th>{tr("المحصّل")}</th><th>{tr("المجدول")}</th><th>{tr("المتأخر")}</th><th>{tr("نسبة التحصيل")}</th></tr></thead>
-              <tbody className="[&>tr]:border-t [&>tr]:border-line [&_td]:px-4 [&_td]:py-2.5">
-                {d.clients.map((c) => (
-                  <tr key={c.clientId}>
-                    <td><Link to={'/crm/clients/' + c.clientId} className="font-semibold text-fg no-underline hover:underline">{c.name}</Link></td>
-                    <td className="num">{kwd(c.collected)}</td>
-                    <td className="num">{kwd(c.scheduled)}</td>
-                    <td className={c.overdue ? 'num font-semibold text-bad' : 'num'}>{kwd(c.overdue)}</td>
-                    <td className="num">{c.rate == null ? '—' : c.rate + '%'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable minWidth={600} head={[tr("الجهة"), tr("المحصّل"), tr("المجدول"), tr("المتأخر"), tr("نسبة التحصيل")]}>
+            {d.clients.map((c) => (
+              <tr key={c.clientId}>
+                <td><Link to={'/crm/clients/' + c.clientId} className="font-semibold text-fg no-underline hover:underline">{c.name}</Link></td>
+                <td className="num whitespace-nowrap">{kwd(c.collected)}</td>
+                <td className="num whitespace-nowrap">{kwd(c.scheduled)}</td>
+                <td className={c.overdue ? 'num whitespace-nowrap font-semibold text-bad' : 'num whitespace-nowrap'}>{kwd(c.overdue)}</td>
+                <td className="num">{c.rate == null ? '—' : c.rate + '%'}</td>
+              </tr>
+            ))}
+          </DataTable>
         </Card>
       )}
     </div>

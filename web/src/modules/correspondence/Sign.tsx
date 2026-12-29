@@ -100,12 +100,12 @@ async function signatureBlock(src: SignSource) {
   const k = Math.min(380 / img.naturalWidth, 190 / img.naturalHeight);
   g.drawImage(img, 30, (H - img.naturalHeight * k) / 2 - 10, img.naturalWidth * k, img.naturalHeight * k);
   g.direction = 'rtl'; g.textAlign = 'right'; g.fillStyle = '#111';
-  g.font = 'bold 40px "IBM Plex Sans Arabic", Tahoma, sans-serif'; g.fillText(src.signer, W - 30, 70);
-  g.font = '30px "IBM Plex Sans Arabic", Tahoma, sans-serif'; g.fillStyle = '#333';
+  g.font = 'bold 40px Cairo, "IBM Plex Sans Arabic", Tahoma, sans-serif'; g.fillText(src.signer, W - 30, 70);
+  g.font = '30px Cairo, "IBM Plex Sans Arabic", Tahoma, sans-serif'; g.fillStyle = '#333';
   if (src.jobTitle) g.fillText(src.jobTitle, W - 30, 118);
   g.fillText(src.step + ' · ' + src.date.split('-').reverse().join('/'), W - 30, 166);
   g.fillText(tr("رمز التحقق: {0}", src.code), W - 30, 214);
-  g.font = '24px "IBM Plex Sans Arabic", Tahoma, sans-serif'; g.fillStyle = '#666';
+  g.font = '24px Cairo, "IBM Plex Sans Arabic", Tahoma, sans-serif'; g.fillStyle = '#666';
   g.fillText(tr("وُقّع إلكترونياً عبر KMK One · {0}", src.number), W - 30, 262);
   const blob = await new Promise<Blob | null>((ok) => cv.toBlob(ok, 'image/png'));
   return new Uint8Array(await blob!.arrayBuffer());
@@ -180,7 +180,7 @@ export default function VerifyPage() {
   const check = useAction<{ code: string }, VerifyResult>('sign.verify', { silentError: true, onSuccess: setRes });
   return (
     <div className="flex max-w-xl flex-col gap-4">
-      <PageHeader eyebrow={tr("المستندات")} title={tr("التحقق من توقيع")} subtitle={tr("اكتب رمز التحقق المطبوع أسفل كتلة التوقيع.")} />
+      <PageHeader title={tr("التحقق من توقيع")} subtitle={tr("اكتب رمز التحقق المطبوع أسفل كتلة التوقيع.")} />
       <Card>
         <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); setError(''); setRes(null); check.mutate({ code }, { onError: (x) => setError(x.message) }); }}>
           <TextInput label={tr("رمز التحقق")} ltr required value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} maxLength={12} className="min-w-[200px] flex-1" />

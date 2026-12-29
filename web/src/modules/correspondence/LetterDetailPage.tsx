@@ -19,6 +19,8 @@ import { downloadFile } from '../../lib/files';
 import { AttachButton, COR_KEYS, ConfBadge, DirectionMark, LetterDialog, LetterLine, StatusBadge, fieldDraft, linkTo, shortFileName, uploadLetterFiles, useCorLookups } from './shared';
 import type { DocVersion, LetterDetail, LetterFile, LetterStatus } from './types';
 import { ChainCard } from './Chain';
+import { Menu } from '../../ui/Menu';
+import { useCrumb } from '../../lib/useCrumb';
 
 export default function LetterDetailPage() {
   const { id = '' } = useParams();
@@ -37,6 +39,7 @@ export default function LetterDetailPage() {
   const reopen = useAction<{ id: string; note: string }>('cor.reopen', { invalidate: COR_KEYS, success: tr("فُتح المستند للتعديل") });
   const remove = useAction('cor.remove', { invalidate: COR_KEYS, success: tr("حُذف الخطاب"), onSuccess: () => nav('/correspondence') });
 
+  useCrumb(q.data?.letter.number);
   if (q.isError) return <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />;
   if (!q.data) return <Loader />;
   const { letter: l, original, replies, files, log, can, main, versions, readers } = q.data;
@@ -75,10 +78,12 @@ export default function LetterDetailPage() {
             {can.edit && !internal && !inChain && l.status !== 'archived' && <Button variant={actions.some((a) => a.primary) ? 'secondary' : 'primary'} icon="mail" onClick={() => setReplying(true)}>{l.direction === 'in' ? tr("تسجيل الرد") : tr("تسجيل رد الجهة")}</Button>}
             {can.edit && !inChain && l.status !== 'archived' && <Button variant="secondary" icon="user" onClick={() => setForwarding(true)}>{tr("إحالة")}</Button>}
             {can.attach && drive && <AttachButton letterId={l.id} size="md" variant="secondary" />}
-            {can.modify && <Button variant="ghost" icon="edit" onClick={() => setEditing(true)}>{tr("تعديل")}</Button>}
             {can.reopen && <Button variant="secondary" icon="lock" onClick={() => setReopening(true)}>{tr("فتح للتعديل")}</Button>}
-            {can.edit && !inChain && l.status !== 'archived' && <Button variant="ghost" icon="archive" onClick={() => setArchiving(true)}>{tr("أرشفة")}</Button>}
             {L?.isManager && l.status === 'archived' && <Button variant="secondary" icon="refresh" onClick={() => status.mutate({ id: l.id, status: l.direction === 'in' ? 'received' : 'sent' })}>{tr("إعادة من الأرشيف")}</Button>}
+            <Menu label={tr("إجراءات أخرى")} items={[
+              can.modify && { label: tr("تعديل"), icon: 'edit', onClick: () => setEditing(true) },
+              can.edit && !inChain && l.status !== 'archived' && { label: tr("أرشفة"), icon: 'archive', onClick: () => setArchiving(true) }
+            ]} />
           </div>
         </div>
         {l.overdue && <div className="rounded-lg bg-bad-bg px-3 py-2.5 text-bad">{tr("تأخر الرد عن موعده {0}.", dmy(l.dueDate))}</div>}

@@ -7,8 +7,8 @@ import { dateText, dmy, monthLabel } from '../../lib/format';
 import { Badge, Card, EmptyState, ErrorBox, Loader } from '../../ui/Display';
 import { Bars, Kpi, PanelTitle } from '../../ui/Dashboard';
 import { Button } from '../../ui/Button';
-import { DataTable, Pager, SearchBox, Segmented, useTable } from '../../ui/Controls';
-import { Select } from '../../ui/Field';
+import { DataTable, FilterBar, Pager, Segmented, useTable, rowClick } from '../../ui/Controls';
+import { useViewState } from '../../lib/viewState';
 import { useToast } from '../../ui/Overlay';
 import { downloadCsv } from '../attendance/shared';
 import { DashboardSkeleton } from '../correspondence/CorDashboardPage';
@@ -35,7 +35,7 @@ export function SubFollowupPage() {
   const rows = useMemo(() => {
     return (q.data?.rows || []).filter((r) => matchesSub(r, search));
   }, [q.data, search]);
-  const t = useTable(rows, { pageSize: 25 });
+  const t = useTable(rows, { name: 'sub.followup' });
   if (q.isError) return <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />;
   const d = q.data;
   if (!d) return <DashboardSkeleton />;
@@ -56,29 +56,29 @@ export function SubFollowupPage() {
           to={L?.isManager ? '/subscribers/settings' : undefined} foot={d.auto.enabled ? tr("حسب الإعدادات") : tr("يُشغَّل من الإعدادات")} />
       </div>
 
-      <div className="flex flex-wrap items-end gap-3">
-        <Segmented label={tr("المدة")} value={w} onChange={(v) => set('w', v)} options={[
+      <FilterBar id="sub-follow-search" search={search} onSearch={setSearch} placeholder={tr("بحث بالاسم أو الجوال")} count={tr("{0} مشترك", rows.length)}
+        lead={<Segmented label={tr("المدة")} value={w} onChange={(v) => set('w', v)} options={[
           { value: '7', label: tr("خلال أسبوع"), count: k.in7 }, { value: '14', label: tr("خلال أسبوعين"), count: k.soon }, { value: 'expired', label: tr("انتهت مؤخراً"), count: k.expired }
-        ]} />
-        <Select label={tr("التواصل")} className="w-44" value={contact} onChange={(e) => set('c', e.target.value)} options={[
-          { value: '', label: tr("الكل") }, { value: 'none', label: tr("لم يُتواصل معه") }, { value: 'contacted', label: tr("تُوصل معه") }, { value: 'overdue', label: tr("متابعة متأخرة") },
-          ...(L?.replies || []).map((r) => ({ value: r.id, label: r.label }))
-        ]} />
-        <Select label={tr("الباقة")} className="w-40" value={pkg} onChange={(e) => set('pkg', e.target.value)} options={[{ value: '', label: tr("الكل") }, ...(L?.packages || []).map((p) => ({ value: p.id, label: p.name }))]} />
-        <Select label={tr("المسؤول")} className="w-36" value={assigned} onChange={(e) => set('a', e.target.value)} options={[{ value: '', label: tr("الكل") }, { value: 'me', label: tr("المسندون إليّ") }, { value: 'none', label: tr("غير مسندين") }]} />
-        <div className="min-w-[180px] flex-1"><SearchBox id="sub-follow-search" value={search} onChange={setSearch} placeholder={tr("بحث بالاسم أو الجوال")} /></div>
-      </div>
+        ]} />}
+        filters={[
+          { key: 'c', label: tr("التواصل"), value: contact, onChange: (v) => set('c', v), options: [
+            { value: '', label: tr("الكل") }, { value: 'none', label: tr("لم يُتواصل معه") }, { value: 'contacted', label: tr("تُوصل معه") }, { value: 'overdue', label: tr("متابعة متأخرة") },
+            ...(L?.replies || []).map((r) => ({ value: r.id, label: r.label }))] },
+          { key: 'pkg', label: tr("الباقة"), value: pkg, onChange: (v) => set('pkg', v), options: [{ value: '', label: tr("الكل") }, ...(L?.packages || []).map((p) => ({ value: p.id, label: p.name }))] },
+          { key: 'a', label: tr("المسؤول"), value: assigned, onChange: (v) => set('a', v), options: [{ value: '', label: tr("الكل") }, { value: 'me', label: tr("المسندون إليّ") }, { value: 'none', label: tr("غير مسندين") }] }
+        ]}
+        onClear={() => setParams({ w }, { replace: true })} />
 
       <Card padded={false}>
         {rows.length === 0 ? <EmptyState title={tr("لا مشتركين بهذه التصفية")} body={w === 'expired' ? undefined : tr("لا أحد تنتهي باقته في هذه المدة، أو تُوصل مع الجميع.")} /> : (
           <DataTable sticky pager={<Pager {...t.pager} />} minWidth={900}
             head={[tr("المشترك"), tr("تواصل"), tr("ينتهي"), tr("آخر تواصل"), tr("الرد"), tr("المسؤول")]}>
             {t.rows.map((r) => (
-              <tr key={r.ref} className="cursor-pointer hover:bg-chip/40" onClick={() => nav(detailLink(r.ref))}>
+              <tr key={r.ref} className="cursor-pointer hover:bg-chip/40" onClick={rowClick(() => nav(detailLink(r.ref)))}>
                 <td><span className="flex flex-col"><Link to={detailLink(r.ref)} className="font-semibold text-fg no-underline" onClick={(e) => e.stopPropagation()}>{r.name || tr("(بلا اسم)")}</Link>
                   <ContactLine r={r} />
                   <span className="text-[12px] text-muted">{r.packageName}</span></span></td>
-                <td><ContactButtons s={r} compact /></td>
+                <td data-full><ContactButtons s={r} compact /></td>
                 <td className="num whitespace-nowrap text-[13px]">{dmy(r.expiresAt)}<div className={r.daysLeft != null && r.daysLeft <= 7 ? 'text-[11px] text-warn' : 'text-[11px] text-muted'}>{daysLeftText(r)}</div></td>
                 <td><LastContactCell r={r} /></td>
                 <td><span className="inline-flex flex-wrap gap-1"><ReplyBadge reply={r.reply} label={r.replyLabel} />{r.overdue && <Badge tone="warn">{tr("متأخرة")}</Badge>}{r.optOut && <Badge>{tr("أوقف الرسائل")}</Badge>}</span>
@@ -108,7 +108,7 @@ const pct = (v: number | null) => (v == null ? '—' : v + '%');
 export function SubReportsPage() {
   const L = useSubLookups().data;
   const toast = useToast();
-  const [days, setDays] = useState<'7' | '30' | '90'>('30');
+  const [days, setDays] = useViewState<'7' | '30' | '90'>('sub.report.days', '30');
   const q = useApi<Report>('sub.report', { days: Number(days) }, { staleTime: 30_000 });
   const [exporting, setExporting] = useState(false);
   const exportCsv = async () => {

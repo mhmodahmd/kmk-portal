@@ -8,7 +8,9 @@ import { readTable } from '../../lib/xlsx';
 import { readPdfRows } from '../../lib/pdfRows';
 import { Badge, Card, EmptyState, ErrorBox, Loader } from '../../ui/Display';
 import { Button } from '../../ui/Button';
-import { DataTable, MonthPicker, SearchBox, Segmented } from '../../ui/Controls';
+import { DataTable, FilterBar, MonthPicker, Segmented } from '../../ui/Controls';
+import { Menu, RowActions } from '../../ui/Menu';
+import { useViewState } from '../../lib/viewState';
 import { Checkbox, Select, TextInput } from '../../ui/Field';
 import { Dialog } from '../../ui/Overlay';
 import { Icon } from '../../ui/Icon';
@@ -30,8 +32,8 @@ export function BillsPage() {
   const [params, setParams] = useSearchParams();
   const asked = params.get('m') || '';
   const q = useApi<BillsData>('lin.bills', asked ? { month: asked } : {});
-  const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<Filter>('');
+  const [search, setSearch] = useViewState('lin.bills.q', '');
+  const [filter, setFilter] = useViewState<Filter>('lin.bills.filter', '');
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [importing, setImporting] = useState(false);
   const [mark, setMark] = useState<'paid' | 'recovered' | ''>('');
@@ -59,6 +61,7 @@ export function BillsPage() {
   const recovered = selected.filter((b) => b.recoveredAt);
   const allPicked = rows.length > 0 && rows.every((b) => picked.has(b.id));
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const pickAll = () => setPicked(allPicked ? new Set() : new Set(rows.map((b) => b.id)));
   const count = (f: Filter) => d.bills.filter((b) => inFilter(b, f)).length;
 
   const exportCsv = () => downloadCsv(tr("فواتير-الخطوط-{0}.csv", d.month), [
@@ -70,9 +73,10 @@ export function BillsPage() {
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <MonthPicker value={d.month} onChange={(m) => setParams({ m }, { replace: true })} />
-        <span className="flex flex-wrap gap-2">
+        <span className="flex flex-wrap items-center gap-2">
           <Button icon="download" onClick={exportCsv} disabled={!rows.length}>{tr("تصدير CSV (Excel)")}</Button>
-          {manager && <Button variant="primary" icon="file" onClick={() => setImporting(true)}>{tr("استيراد فاتورة زين")}</Button>}
+          {manager && <Button variant="primary" icon="importData" onClick={() => setImporting(true)}>{tr("استيراد فاتورة زين")}</Button>}
+          {manager && <Menu label={tr("إجراءات الشهر")} items={[d.bills.some((b) => !b.locked) && { label: tr("حذف فواتير الشهر غير المسددة"), icon: 'trash', danger: true, onClick: () => setConfirm('clear') }]} />}
         </span>
       </div>
 
@@ -86,17 +90,15 @@ export function BillsPage() {
         <Card><EmptyState title={tr("لا فواتير لشهر {0}", monthLabel(d.month))} body={manager ? tr("استورد ملف زين للشهر، أو أضف الفاتورة من صفحة الخط.") : undefined} /></Card>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-3">
-            <SearchBox id="lin-bills-search" value={search} onChange={setSearch} placeholder={tr("بحث بالرقم أو الاسم أو الجهة")} />
-          </div>
-          <Segmented label={tr("الحالة")} value={filter} onChange={setFilter} options={[
-            { value: '' as Filter, label: tr("الكل"), count: d.bills.length },
-            { value: 'unpaid' as Filter, label: tr("لم تُسدد لزين"), count: count('unpaid') },
-            { value: 'to_recover' as Filter, label: tr("بانتظار التحصيل"), count: count('to_recover') },
-            { value: 'done' as Filter, label: tr("مكتملة"), count: count('done') }
-          ]} />
+          <FilterBar id="lin-bills-search" search={search} onSearch={setSearch} placeholder={tr("بحث بالرقم أو الاسم أو الجهة")} count={tr("{0} فاتورة", rows.length)}
+            lead={<Segmented label={tr("الحالة")} value={filter} onChange={setFilter} options={[
+              { value: '' as Filter, label: tr("الكل"), count: d.bills.length },
+              { value: 'unpaid' as Filter, label: tr("لم تُسدد لزين"), count: count('unpaid') },
+              { value: 'to_recover' as Filter, label: tr("بانتظار التحصيل"), count: count('to_recover') },
+              { value: 'done' as Filter, label: tr("مكتملة"), count: count('done') }
+            ]} />} />
           {manager && selected.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-accent bg-accent-soft px-3 py-2">
+            <div role="region" aria-label={tr("إجراءات المحدد")} className="sticky top-16 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-accent bg-accent-soft px-3 py-2 shadow-pop">
               <span className="me-auto text-[13px] font-semibold">{tr("المختار: {0} · {1}", selected.length, kwd(selected.reduce((n, b) => n + b.amount, 0)))}</span>
               {canPay.length > 0 && <Button size="sm" variant="primary" icon="check" onClick={() => setMark('paid')}>{tr("سُددت لزين ({0})", canPay.length)}</Button>}
               {canRecover.length > 0 && <Button size="sm" variant="primary" icon="wallet" onClick={() => setMark('recovered')}>{tr("حُصّلت ({0})", canRecover.length)}</Button>}
@@ -106,15 +108,17 @@ export function BillsPage() {
             </div>
           )}
           {manager && rows.length > 0 && (
-            <Checkbox label={tr("تحديد الكل")} checked={allPicked} onChange={() => setPicked(allPicked ? new Set() : new Set(rows.map((b) => b.id)))} />
+            <div className="sm:hidden"><Checkbox label={tr("تحديد الكل")} checked={allPicked} onChange={pickAll} /></div>
           )}
           <Card padded={false}>
             {rows.length === 0 ? <EmptyState title={tr("لا نتائج تطابق التصفية")} /> : (
-              <DataTable minWidth={780} head={[...(manager ? [''] : []), tr("الرقم"), tr("صاحبها"), tr("من يدفع"), tr("المبلغ"), tr("الحالة"), '']}>
+              <DataTable minWidth={780} head={[<span key="n" className="flex items-center gap-3">{manager && <input type="checkbox" aria-label={tr("تحديد الكل")} className="h-[18px] w-[18px] accent-accent" checked={allPicked} ref={(el) => { if (el) el.indeterminate = !allPicked && selected.length > 0; }} onChange={pickAll} />}{tr("الرقم")}</span>, tr("صاحبها"), tr("من يدفع"), tr("المبلغ"), tr("الحالة"), '']}>
                 {rows.map((b) => (
                   <tr key={b.id} className={picked.has(b.id) ? 'bg-accent-soft/40' : undefined}>
-                    {manager && <td><input type="checkbox" aria-label={tr("تحديد {0}", b.number)} className="h-[18px] w-[18px] accent-accent" checked={picked.has(b.id)} onChange={() => toggle(b.id)} /></td>}
-                    <td><Link to={'/lines/l/' + b.lineId} className="text-fg no-underline hover:underline"><Phone n={b.number} /></Link></td>
+                    <td><span className="flex items-center gap-3">
+                      {manager && <label className="-m-2.5 inline-flex cursor-pointer p-2.5"><input type="checkbox" aria-label={tr("تحديد {0}", b.number)} className="h-[18px] w-[18px] accent-accent" checked={picked.has(b.id)} onChange={() => toggle(b.id)} /></label>}
+                      <Link to={'/lines/l/' + b.lineId} className="text-fg no-underline hover:underline"><Phone n={b.number} /></Link>
+                    </span></td>
                     <td className="text-[13px]">{holderText(b)}</td>
                     <td className="text-[13px]">{payText(b)}</td>
                     <td><Money fils={b.amount} strong /></td>
@@ -124,7 +128,7 @@ export function BillsPage() {
                       {b.paidAt && <div className="text-[12px] text-muted">{tr("سُددت {0} · {1}", dmy(b.paidAt), b.paidMethodLabel)}</div>}
                       {b.note && <div className="text-[12px] text-muted">{b.note}</div>}
                     </td>
-                    <td>{manager && <Button size="sm" variant="ghost" icon="edit" aria-label={tr("تعديل فاتورة {0}", b.number)} onClick={() => setEdit(b)} />}</td>
+                    <td>{manager && <RowActions label={tr("إجراءات الفاتورة")} main={[{ icon: 'edit', label: tr("تعديل فاتورة {0}", b.number), onClick: () => setEdit(b) }]} />}</td>
                   </tr>
                 ))}
               </DataTable>
@@ -139,12 +143,6 @@ export function BillsPage() {
           {d.missing.map((l, i) => <span key={l.id}>{i > 0 && '، '}<Link to={'/lines/l/' + l.id} className="num ltr text-accent-fg no-underline">{l.number}</Link></span>)}
         </p>
       )}
-      {manager && d.bills.some((b) => !b.locked) && (
-        <div className="flex justify-end border-t border-line pt-3">
-          <Button size="sm" variant="danger-outline" icon="trash" onClick={() => setConfirm('clear')}>{tr("حذف فواتير الشهر غير المسددة")}</Button>
-        </div>
-      )}
-
       {importing && <WithLookups>{(L) => <ImportDialog L={L} month={d.month} onClose={() => setImporting(false)} onDone={(m) => setParams({ m }, { replace: true })} />}</WithLookups>}
       {mark && <WithLookups>{(L) => <MarkDialog L={L} what={mark} bills={mark === 'paid' ? canPay : canRecover} onClose={() => setMark('')} onDone={() => setPicked(new Set())} />}</WithLookups>}
       {edit && <WithLookups>{(L) => <EditBillDialog L={L} bill={edit} onClose={() => setEdit(null)} />}</WithLookups>}

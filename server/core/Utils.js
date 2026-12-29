@@ -192,6 +192,38 @@ function dmy_(ds) { return ds ? ds.split('-').reverse().join('/') : ''; }
 
 var DAYS_AR = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
+/** «الأحد 22/11/2026» */
+function dayDmy_(ds) { return ds ? DAYS_AR[dowOf_(ds)] + ' ' + dmy_(ds) : ''; }
+
+/** مدة بالأيام كما تُقرأ: «يوم واحد»، «يومين» في وسط الجملة و«يومان» وحدها (alone)، «3 أيام»، «12 يوماً»، «100 يوم» */
+function daysText_(n, alone) {
+  n = Number(n) || 0;
+  if (n === 1) return 'يوم واحد';
+  if (n === 2) return alone ? 'يومان' : 'يومين';
+  var r = Math.abs(n) % 100;
+  return n + (r >= 3 && r <= 10 ? ' أيام' : r > 10 ? ' يوماً' : ' يوم');
+}
+
+/** مدة بالدقائق كما تُقرأ: «45 دقيقة»، «ساعة»، «ساعتين و15 دقيقة» («ساعتان» وحدها) */
+function minutesText_(min, alone) {
+  min = Math.max(0, Math.round(Number(min) || 0));
+  var h = Math.floor(min / 60), m = min % 60;
+  if (!h) return m + ' دقيقة';
+  var hours = h === 1 ? 'ساعة' : h === 2 ? (alone ? 'ساعتان' : 'ساعتين') : h <= 10 ? h + ' ساعات' : h + ' ساعة';
+  return m ? hours + ' و' + m + ' دقيقة' : hours;
+}
+
+/** قرار متاح في صفحة القرار (extra: blocked سبب منعه، then الصفحة بعده، noNote إن كانت وحدته لا تحفظ ملاحظة معه): ما يُكتب على الزر، وما يحدث بعده بجملة واحدة. id: approve | return | reject | ask | forward */
+function reviewAction_(id, label, effect, extra) { return Object.assign({ id: id, label: label, effect: effect || '', blocked: '' }, extra || {}); }
+
+/** «17:05» ← «05:05 م» (docs/02 §10: الوقت 12 ساعة) */
+function hm12_(hm) {
+  var min = hm2min_(hm);
+  if (isNaN(min)) return hm || '';
+  var h = Math.floor(min / 60), t = ('0' + (h % 12 || 12)).slice(-2) + ':' + ('0' + (min % 60)).slice(-2);
+  return h < 12 ? t + ' ص' : t + ' م';
+}
+
 function indexBy_(rows, key) {
   var o = {};
   rows.forEach(function (r) { o[r[key || 'id']] = r; });

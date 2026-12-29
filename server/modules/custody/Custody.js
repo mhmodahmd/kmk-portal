@@ -538,13 +538,13 @@ var Custody = {
     });
   },
 
-  /** هل يفتح اعتمادُ السلسلة العهدة؟ يعيد المعتمدين والمحاسب منهم، أو why بالسبب */
-  chainPlan_: function (request, inst) {
+  /** هل يفتح اعتمادُ السلسلة العهدة؟ يعيد المعتمدين والمحاسب منهم، أو why بالسبب. next: معتمد لم يقرر بعد (لعرض أثر قراره) */
+  chainPlan_: function (request, inst, next) {
     var emp = Staff.get_(request.employeeId);
     if (!emp || emp.status === 'terminated') return { why: 'انتهت خدمة هذا الموظف.' };
     var active = Custody.activeOf_(emp.id);
     if (active) return { why: 'لدى ' + emp.fullName + ' عهدة ' + Custody.stageLabel_(active) + ' (' + active.id + '). يجب إقفالها أولاً.' };
-    var all = Workflow.approversFor_(inst.id);
+    var all = Workflow.approversFor_(inst.id).concat(next ? [next] : []);
     var list = all.filter(function (a) { return a.userId !== emp.userId && a.by !== emp.userId; });
     var ca = Custody.companyAccountant_();
     var acc = list.filter(function (a) { return a.userId === ca; })[0] ||
@@ -1106,9 +1106,124 @@ var Custody = {
     return items;
   },
 
+  // ───────── صفحة القرار (docs/03) ─────────
+  /** ما يحتاجه القرار في إقفال عهدة: المتاح والمصروف والمتبقي، وتوزيع المصروف، وكل بند بمرفقاته، والسندات */
+  closeReview_: function (ctx, id) {
+    var c = Custody.getOrThrow_(id), m = Custody.maps_(), v = Custody.view_(c, m), exps = Custody.expensesOf_(c.id), staff = Staff.maps_();
+    var atts = indexBy_(Custody.rows_('Attachments').filter(function (a) { return a.custodyId === c.id; }));
+    var spent = exps.filter(function (e) { return e.entryType === 'expense'; });
+    var vouchers = Custody.rows_('Vouchers').filter(function (x) { return x.custodyId === c.id && x.status !== 'cancelled' && x.status !== 'rejected'; });
+    var by = {};
+    spent.forEach(function (e) { var k = e.category || 'بلا تصنيف', x = by[k] = by[k] || { name: k, amount: 0, count: 0 }; x.amount += e.amount; x.count++; });
+    return {
+      typeLabel: 'إقفال عهدة', title: 'إقفال العهدة ' + c.id, who: Staff.card_(staff, c.employeeId), createdAt: c.closeRequestDate,
+      highlights: [{ k: 'المتاح', v: kwd_(v.available) }, { k: 'المصروف', v: kwd_(c.totalSpent) }, { k: c.remaining < 0 ? 'التجاوز' : 'المتبقي', v: kwd_(Math.abs(c.remaining)), tone: c.remaining < 0 ? 'bad' : 'accent' }],
+      facts: [{ k: 'الفترة', v: c.periodLabel }, { k: 'فُتحت في', v: dmy_(c.openDate) }, { k: 'مبلغ العهدة', v: kwd_(c.amount) }]
+        .concat(c.carriedBalance ? [{ k: 'رصيد مرحّل من السابقة', v: kwd_(c.carriedBalance) }] : [], c.totalReceipts ? [{ k: 'مقبوضات إضافية', v: kwd_(c.totalReceipts) }] : [],
+          c.status === 'signing' && c.reviewedBy ? [{ k: 'راجعها المحاسب', v: Custody.userName_(m, c.reviewedBy) }] : []),
+      reasonLabel: 'ملاحظة صاحب العهدة', reason: c.closeNote,
+      custody: {
+        id: c.id, available: v.available, spent: c.totalSpent, remaining: c.remaining, percent: v.percent,
+        categories: Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return b.amount - a.amount; }),
+        items: exps.map(function (e) { return Custody.expenseView_(e, m, atts); }),
+        vouchers: vouchers.map(function (x) {
+          return { id: x.id, label: 'سند ' + CUS.V_TYPES[x.type] + (x.number ? ' ' + x.number : ''), amount: x.amount, statusLabel: CUS.V_STATUS[x.status] || '', reason: x.reason, attachments: Vouchers.attachments_(x.id).map(Custody.attachmentView_) };
+        })
+      },
+      results: { approved: 'تُغلق العهدة نهائياً بتوقيعك على كشف التسوية.', rejected: 'لا تُغلق العهدة، ويعود الكشف إلى المحاسب ليعالج السبب.' }
+    };
+  },
+
+  /** ما يحتاجه القرار في طلب عهدة: المبلغ، والرصيد المرحّل من عهدته السابقة */
+  requestReview_: function (ctx, id, chain) {
+    var r = Db.get('custody', 'Requests', id), m = Custody.maps_(), active = Custody.activeOf_(r.employeeId), carry = Custody.carryInfo_(r.employeeId);
+    var plan = chain ? Custody.chainPlan_(r, chain.inst, chain.approver) : null, usual = Custody.settings_().defaultAmount;
+    // كما في openFromChain_: محاسب الشركة إن لم يعتمد في السلسلة يبقى اعتماده على السند
+    var ca = plan && !plan.why ? plan.companyAccountant : '', waitsCa = !!ca && ca !== plan.acc.userId && ca !== plan.emp.userId;
+    var direct = waitsCa ? 'تُفتح العهدة، وينتظر سند صرفها اعتماد محاسب الشركة.' : plan && !plan.why ? (plan.list.some(function (a) { return a.by !== plan.acc.by; }) ? 'تُفتح العهدة ويُعتمد سند صرفها مباشرة، ثم يُسلَّم المبلغ للموظف.' : 'تُفتح العهدة، وينتظر سند صرفها اعتماد الإدارة.') : '';
+    return {
+      typeLabel: 'طلب عهدة', title: 'طلب عهدة بمبلغ ' + kwd_(r.amount), who: Staff.card_(Staff.maps_(), r.employeeId), createdAt: r.createdAt,
+      highlights: [{ k: 'المبلغ المطلوب', v: kwd_(r.amount), tone: 'accent' }].concat(carry.carried ? [{ k: 'الرصيد المرحّل', v: kwd_(carry.carried) }, { k: 'المتاح له بعد الصرف', v: kwd_(r.amount + carry.carried) }] : usual ? [{ k: 'المبلغ المعتاد للعهدة', v: kwd_(usual) }] : []),
+      reason: r.reason, start: { by: Custody.empName_(m, r.employeeId), at: r.createdAt }, active: active,
+      results: { approved: direct || 'ينتقل الطلب إلى المحاسب ليفتح العهدة ويصدر سند صرفها.', rejected: 'ينتهي الطلب ولا تُفتح عهدة، ويصل السبب إلى صاحبه.' }
+    };
+  },
+
+  /** ما يحتاجه القرار في سند: المبلغ والطرف والبيان والمرفقات، وعلاقته بعهدة إن وُجدت */
+  voucherReview_: function (ctx, id) {
+    var row = Db.get('custody', 'Vouchers', id), m = Custody.maps_(), v = Vouchers.view_(row, m), c = row.custodyId ? Db.get('custody', 'Custodies', row.custodyId) : null;
+    var pay = row.type === 'payment', name = 'سند ' + CUS.V_TYPES[row.type];
+    return {
+      typeLabel: v.isOpening ? 'سند صرف عهدة' : name, title: name + ' بمبلغ ' + kwd_(row.amount), createdAt: v.requestedAt || row.createdAt,
+      who: Staff.card_(Staff.maps_(), '', v.requestedBy || row.createdBy),
+      highlights: [{ k: 'المبلغ', v: kwd_(row.amount), tone: 'accent' }, { k: pay ? 'المستلم' : 'الدافع', v: row.partyName }, { k: 'طريقة الدفع', v: v.paymentMethodLabel + (row.chequeNo ? ' · ' + row.chequeNo : '') }],
+      facts: [{ k: 'التاريخ', v: dmy_(row.date) }].concat(row.number ? [{ k: 'رقم السند', v: row.number }] : [], c ? [{ k: 'العهدة', v: c.id }] : [], v.approvedByName ? [{ k: 'اعتمده المحاسب', v: v.approvedByName }] : []),
+      reasonLabel: 'البيان', reason: v.reason, files: v.attachments,
+      results: {
+        approved: v.isOpening ? 'يصبح السند سارياً، ويُسلَّم مبلغ العهدة للموظف.' : pay ? 'يصبح السند سارياً ويمكن صرف المبلغ.' : 'يصبح السند سارياً.',
+        rejected: 'لا يُعتمد السند، ويعود إلى المحاسب ليعالج السبب.'
+      }
+    };
+  },
+
+  /** طرق تسوية المتبقي أو التجاوز عند اعتماد المحاسب للإقفال، ولا شيء إن كان الرصيد صفراً */
+  settleOptions_: function (c) {
+    if (!c.remaining) return null;
+    var amount = kwd_(Math.abs(c.remaining)), left = c.remaining > 0;
+    return {
+      methods: [
+        { id: 'carry', label: left ? 'ترحيل ' + amount + ' إلى عهدته التالية' : 'ترحيل التجاوز ' + amount + ' إلى عهدته التالية' },
+        { id: 'voucher', label: left ? 'ردّ ' + amount + ' إلى الشركة بسند قبض' : 'تعويضه عن ' + amount + ' بسند صرف' }
+      ],
+      pays: Object.keys(CUS.PAY).map(function (k) { return { id: k, label: CUS.PAY[k] }; })
+    };
+  },
+
+  review_: function (ctx, kind, id) {
+    // بعد اعتماد المحاسب: سلسلة الإدارة إن رُبط النوع، وإلا يرسل المحاسب رابط التوقيع من صفحة السجل (then)
+    var r, bound = kind !== 'cus.request' && !!Workflow.templateFor_(kind, id), after = bound ? 'ثم ينتقل إلى الإدارة لاعتماده في السلسلة.' : 'ثم ترسل رابط التوقيع إلى المدير.';
+    var step = function (name, status, who) { return { name: name, status: status, assignees: who ? [who] : [] }; };
+    if (kind === 'cus.close') {
+      r = Custody.closeReview_(ctx, id);
+      var c = Custody.getOrThrow_(id);
+      r.status = CUS.STATUS.pending;
+      r.settle = Custody.settleOptions_(c);
+      r.steps = [step('مراجعة المحاسب', 'current'), step('توقيع الإدارة على كشف التسوية', 'pending'), step('إغلاق العهدة نهائياً', 'pending')];
+      r.start = { by: Custody.empName_(Custody.maps_(), c.employeeId), at: c.closeRequestDate };
+      r.actions = [reviewAction_('approve', 'اعتماد', 'يُعتمد كشف التسوية، ' + after, { noNote: true, then: bound ? '' : '/custody/' + id }), reviewAction_('reject', 'رفض', 'تعود العهدة مفتوحة إلى صاحبها ليعالج السبب ثم يطلب الإقفال من جديد.')];
+      r.link = { to: '/custody/' + id, label: 'فتح العهدة' };
+    } else if (kind === 'cus.request') {
+      r = Custody.requestReview_(ctx, id);
+      var req = Db.get('custody', 'Requests', id), ca = Custody.companyAccountant_();
+      r.status = CUS.REQ_STATUS[req.wfInstanceId ? 'opening' : 'pending'];
+      r.steps = [step('المحاسب يفتح العهدة', 'current'), step('الإدارة تعتمد سند الصرف', 'pending'), step('تسليم المبلغ وتأكيد استلامه', 'pending')];
+      r.actions = [
+        reviewAction_('approve', 'اعتماد', ca && ca !== ctx.user.id ? 'تُفتح العهدة اليوم بسند صرف نقدي، وينتظر السند اعتماد محاسب الشركة ثم الإدارة.' : 'تُفتح العهدة اليوم بسند صرف نقدي، وينتظر السند اعتماد الإدارة قبل تسليم المبلغ.',
+          // السند بعدها عند المحاسب ليرسل رابطه إلى الإدارة
+          { noNote: true, then: ca && ca !== ctx.user.id ? '' : '/custody/vouchers', blocked: r.active ? 'لديه عهدة لم تُقفل بعد، فلا تُفتح له عهدة جديدة.' : '' }),
+        reviewAction_('reject', 'رفض', r.results.rejected)
+      ];
+      r.link = { to: '/custody/requests', label: 'فتح بتاريخ أو طريقة دفع أخرى' };
+    } else if (kind === 'cus.voucher') {
+      r = Custody.voucherReview_(ctx, id);
+      var v = Db.get('custody', 'Vouchers', id);
+      r.status = CUS.V_STATUS.requested;
+      r.steps = [step('اعتماد المحاسب', 'current'), step('اعتماد الإدارة', 'pending')];
+      r.start = { by: Custody.userName_(Custody.maps_(), v.requestedBy), at: v.requestedAt };
+      r.actions = [reviewAction_('approve', 'اعتماد', 'يصدر السند برقم، ' + after, { noNote: true, then: bound ? '' : '/custody/vouchers?sign=' + v.id }), reviewAction_('reject', 'رفض', 'ينتهي الطلب، ويصل السبب إلى مقدّمه.')];
+      r.link = v.custodyId ? { to: '/custody/' + v.custodyId, label: 'فتح العهدة' } : { to: '/custody/vouchers', label: 'كل السندات' };
+    } else return null;
+    r.fileVia = { action: 'cus.attachment.content', payload: {} };
+    return r;
+  },
+
   decide_: function (ctx, kind, p) {
     var yes = bool_(p.approve);
-    if (kind === 'cus.close') return yes ? Custody.approve(ctx, { id: p.id, settlementMethod: 'carry' }) : Custody.reject(ctx, { id: p.id, reason: p.note });
+    // الترحيل هو الافتراضي إن لم تُحدَّد التسوية (نسخ الواجهة السابقة)
+    if (kind === 'cus.close') {
+      return yes ? Custody.approve(ctx, { id: p.id, settlementMethod: p.settlementMethod || 'carry', paymentMethod: p.paymentMethod, chequeNo: p.chequeNo })
+        : Custody.reject(ctx, { id: p.id, reason: p.note });
+    }
     if (kind === 'cus.request') {
       if (!yes) return Requests.reject(ctx, { id: p.id, reason: p.note });
       var r = Db.getOrThrow('custody', 'Requests', p.id, 'الطلب');
@@ -1200,6 +1315,7 @@ var Custody = {
           values: { $dept: emp ? emp.departmentId || '' : '', 'cus.request:amount': r.amount }
         };
       },
+      review_: Custody.requestReview_,
       conditionFields_: function () {
         return [
           { key: '$dept', label: 'قسم المنشئ', kind: 'select', options: Staff.depts_().filter(function (d) { return d.active !== false; }).map(function (d) { return { id: d.id, label: d.name }; }) },
@@ -1237,12 +1353,14 @@ var Custody = {
         var opening = Vouchers.isOpening_(v);
         return {
           id: v.id, number: 'سند ' + CUS.V_TYPES[v.type] + ' ' + (v.number || ''), title: v.partyName + ' · ' + kwd_(v.amount), createdBy: v.approvedBy || v.createdBy, version: 0, moduleLabel: 'اعتماد سند',
+          who: v.requestedBy ? Custody.userName_(Custody.maps_(), v.requestedBy) : '', // صاحب الطلب، والمنشئ في السلسلة هو المحاسب
           facts: [{ k: v.type === 'payment' ? 'المستلم' : 'الدافع', v: v.partyName }, { k: 'المبلغ', v: kwd_(v.amount) }, { k: 'البيان', v: v.reason }]
             .concat(v.custodyId ? [{ k: 'العهدة', v: v.custodyId }] : []),
           values: { 'cus.voucher:type': v.type, 'cus.voucher:amount': v.amount, 'cus.voucher:opening': opening ? 'yes' : 'no' },
           files: Vouchers.attachments_(v.id).map(function (a) { return { id: a.id, fileName: a.fileName, mimeType: a.mimeType, fileSize: a.fileSize }; })
         };
       },
+      review_: Custody.voucherReview_,
       /** ملف من مرفقات السند لصفحة السلسلة (بعد تحقق المحرك من حق الاطلاع) */
       file_: function (id, fileId) {
         var a = Db.get('custody', 'Attachments', fileId);
@@ -1281,9 +1399,17 @@ var Custody = {
         var emp = Staff.get_(c.employeeId);
         return {
           id: c.id, number: 'إقفال العهدة ' + c.id, title: (emp ? emp.fullName : '') + ' · ' + c.periodLabel, createdBy: c.reviewedBy, version: 0, moduleLabel: 'إقفال عهدة',
+          who: emp ? emp.fullName : '', // صاحب العهدة، والمنشئ في السلسلة هو المحاسب
           facts: [{ k: 'المصروف', v: kwd_(c.totalSpent) }, { k: 'المتبقي', v: kwd_(c.remaining) }, { k: 'التسوية', v: CUS.SETTLEMENT[c.settlementMethod] || '—' }],
           values: { $dept: emp ? emp.departmentId || '' : '', 'cus.close:spent': c.totalSpent }
         };
+      },
+      review_: Custody.closeReview_,
+      /** مرفق بند أو سند في العهدة لمن كشفها في سلسلته (بعد تحقق المحرك من حق الاطلاع) */
+      file_: function (id, fileId) {
+        var a = Db.get('custody', 'Attachments', fileId), v = a && a.voucherId ? Db.get('custody', 'Vouchers', a.voucherId) : null;
+        if (!a || (v ? v.custodyId : a.custodyId) !== id) throw appError('المرفق غير موجود.', 'NOT_FOUND');
+        return Files.content_(a.driveFileId, a.fileName, a.mimeType);
       },
       conditionFields_: function () {
         return [
@@ -1342,6 +1468,7 @@ var Custody = {
       'cus.voucher.attachment.upload': { perm: any, fn: Vouchers.attachmentUpload },
       'cus.sign.create': { perm: acc, fn: Sign.create },
       'cus.sign.view': { public: true, fn: Sign.view },
+      'cus.sign.file': { public: true, fn: Sign.file },
       'cus.sign.submit': { public: true, fn: Sign.submit },
       'cus.sign.reject': { public: true, fn: Sign.reject },
       'cus.attachment.upload': { perm: any, fn: Custody.attachmentUpload },
@@ -1910,12 +2037,55 @@ var Sign = {
     var err = Sign.error_(t);
     if (err) throw appError(err + '، لا حاجة لتوقيعك على هذا الرابط.', 'NOT_SIGNABLE');
     var sys = { user: { id: '', isSuperAdmin: true }, roles: {} };
-    var doc;
+    var doc, review = Sign.review_(sys, l, t);
     if (l.kind === 'request') {
       var rs = Sign.requestLinkStep_(l, t.request);
       doc = Object.assign(Requests.view_(t.request, Custody.maps_()), { amountInWords: Vouchers.amountInWords_(t.request.amount), stepName: rs.step.name });
     } else doc = l.kind === 'voucher' ? Vouchers.get(sys, { id: t.id }) : Custody.statement(sys, { id: t.id });
-    return { kind: l.kind, kindLabel: CUS.LINK_KINDS[l.kind], title: t.label, amount: t.amount, managerName: l.managerName, expiresAt: l.expiresAt, doc: doc };
+    if (Sign.files_(review).length) review.fileVia = { action: 'cus.sign.file', payload: { token: p.token } };
+    return { kind: l.kind, kindLabel: CUS.LINK_KINDS[l.kind], title: t.label, amount: t.amount, managerName: l.managerName, expiresAt: l.expiresAt, doc: doc, review: review };
+  },
+
+  /** كل مرفق يظهر في ملخص القرار: مرفقات السند، ومرفقات بنود العهدة وسنداتها */
+  files_: function (review) {
+    var c = review.custody || { items: [], vouchers: [] };
+    return c.items.concat(c.vouchers).reduce(function (all, x) { return all.concat(x.attachments); }, (review.files || []).slice());
+  },
+
+  /**
+   * cus.sign.file: { token, id } — مرفق من صفحة الرابط (بلا حساب، بقرار المستخدم في docs/05). الرابط يبقى صالحاً للتوقيع،
+   * والملف من المعروض في صفحته نفسها، فلا يصل به إلى مرفق طلب آخر ولا بعد انتهائه أو استعماله.
+   */
+  file: function (ctx, p) {
+    var l = Sign.byToken_(p && p.token), t = Sign.target_(l.kind, l.targetId), err = Sign.error_(t), id = String((p && p.id) || '');
+    if (err) throw appError(err + '، لا حاجة لتوقيعك على هذا الرابط.', 'NOT_SIGNABLE');
+    var shown = Sign.files_(Sign.review_({ user: { id: '', isSuperAdmin: true }, roles: {} }, l, t)).some(function (f) { return f.id === id; });
+    var a = shown ? Db.get('custody', 'Attachments', id) : null;
+    if (!a) throw appError('المرفق غير موجود.', 'NOT_FOUND');
+    try { return Files.content_(a.driveFileId, a.fileName, a.mimeType); }
+    catch (e) { throw appError('تعذّر فتح هذا المرفق من الرابط. اطلبه من المحاسب.', 'FILE_UNAVAILABLE'); }
+  },
+
+  /**
+   * ملخص القرار في صفحة الرابط بالشكل نفسه لصفحة القرار. لا يزيد على ما في المستند المعروض: لا معلومات عن عهد
+   * الموظف السابقة في طلب العهدة.
+   */
+  review_: function (sys, l, t) {
+    var r, act = function (yes, no) { return [reviewAction_('approve', 'اعتماد وتوقيع', yes), reviewAction_('reject', 'رفض', no)]; };
+    if (l.kind === 'statement') {
+      r = Custody.closeReview_(sys, t.id);
+      r.actions = act(r.results.approved, r.results.rejected);
+    } else if (l.kind === 'voucher') {
+      r = Custody.voucherReview_(sys, t.id);
+      r.actions = act(r.results.approved, r.results.rejected);
+    } else {
+      var rs = Sign.requestLinkStep_(l, t.request), ent = Workflow.host_('cus.request').entity_(t.id), users = indexBy_(Db.view('core', 'Users'));
+      r = Custody.requestReview_(rs.ctx, t.id, { inst: rs.inst, approver: { userId: l.actorId, by: l.actorId } });
+      r.highlights = r.highlights.slice(0, 1);
+      r.steps = Workflow.view_(rs.ctx, rs.inst).steps.map(function (s) { return { name: s.name, status: s.status, assignees: s.assignees.map(function (a) { return a.name; }), actorName: s.actedByName, at: s.endedAt }; });
+      r.actions = act(Workflow.approveEffect_(rs.inst, rs.step, ent, users, r.results), (rs.step.config || {}).onReject === 'creator' ? 'يعود الطلب إلى صاحبه لتعديله، ثم يرجع إلى هذه المرحلة.' : r.results.rejected);
+    }
+    return Object.assign({ kind: 'sign', refId: '' }, Home.reviewShape_(r));
   },
 
   submit: function (ctx, p) {

@@ -118,7 +118,7 @@ export default function HomePage() {
             <Card padded={false}>
               <CardHeader title={tr("بانتظار قرارك")} action={<Link to="/inbox" className="text-[13px] font-semibold text-accent-fg no-underline">{tr("صندوق الموافقات")}</Link>} />
               {d.inbox.map((x) => (
-                <Link key={x.id} to={x.link || '/inbox'} className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3 text-fg no-underline hover:bg-chip/40">
+                <Link key={x.id} to={'/inbox/' + x.kind + '/' + x.refId} className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3 text-fg no-underline hover:bg-chip/40">
                   <span className="flex min-w-0 flex-1 flex-col"><span className="font-semibold">{x.title}</span><span className="text-[12px] text-muted">{[x.moduleLabel, x.who, relativeTime(x.createdAt)].filter(Boolean).join(' · ')}</span></span>
                   <Badge tone="warn">{x.status}</Badge>
                 </Link>

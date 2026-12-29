@@ -540,6 +540,18 @@ var Correspondence = {
     };
   },
 
+  /** ما يحتاجه القرار في مرحلة مستند: ملخصه وحقوله، ونص المستند من صفحته. صاحب المرحلة مشارك فيراه كاملاً (access_) */
+  wfReview_: function (ctx, id) {
+    var l = Db.get('correspondence', 'Letters', id), m = Correspondence.maps_(), v = Correspondence.view_(l, m, ctx);
+    return {
+      typeLabel: v.typeName, title: v.typeName + ': ' + l.subject, who: Staff.card_(Staff.maps_(), '', l.createdBy), createdAt: l.createdAt,
+      facts: [{ k: 'الرقم', v: l.number }, { k: 'الجهة', v: v.party || '—' }, { k: 'التاريخ', v: dmy_(l.date) || '—' }]
+        .concat(v.fields.filter(function (f) { return f.display; }).slice(0, 6).map(function (f) { return { k: f.label, v: f.display }; })),
+      reasonLabel: 'الملخص', reason: v.summary,
+      results: { approved: 'يصبح المستند معتمداً، ويصل الإشعار إلى منشئه.', rejected: 'ينتهي المستند مرفوضاً، ويصل السبب إلى منشئه.' }
+    };
+  },
+
   /** قيم الشروط وقواعد التوجيه: $type النوع، $conf السرية، $dept قسم المنشئ، و«typeId:key» للحقول الخاصة */
   wfValues_: function (type, confidentiality, fields, createdBy) {
     var emp = Staff.byUser_(createdBy), out = { $type: type ? type.id : '', $conf: confidentiality || 'internal', $dept: emp ? emp.departmentId || '' : '' };

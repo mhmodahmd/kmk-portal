@@ -10,6 +10,7 @@ import { formatDateTime, relativeTime } from '../lib/format';
 import { Badge } from './Display';
 import { Icon } from './Icon';
 import { cx } from './cx';
+import type { ChainView } from '../modules/correspondence/types';
 
 export type TlStatus = 'pending' | 'current' | 'done' | 'rejected' | 'returned' | 'skipped' | 'cancelled';
 export interface TlStep {
@@ -51,7 +52,7 @@ export function Timeline({ steps, start }: { steps: TlStep[]; start?: { by: stri
                 {s.parallel && <span className="text-[11px] text-muted">{tr("بالتوازي")}</span>}
                 {s.progress && <span className="num text-[11px] text-muted">{s.progress}</span>}
               </div>
-              {(s.kindLabel || (s.assignees && s.assignees.length)) && s.status !== 'done' && s.key !== '_start' && (
+              {(!!s.kindLabel || !!s.assignees?.length) && s.status !== 'done' && s.key !== '_start' && (
                 <span className="text-[12px] text-muted">{[s.kindLabel, (s.assignees || []).join('، ')].filter(Boolean).join(' · ')}{s.fallback ? ' · ' + tr("بديل") : ''}</span>
               )}
               {(s.actorName || s.at) && (s.status !== 'current' && s.status !== 'pending') && (
@@ -67,6 +68,15 @@ export function Timeline({ steps, start }: { steps: TlStep[]; start?: { by: stri
       })}
     </ol>
   );
+}
+
+/** مراحل سلسلة (Workflow.view_) بشكل الخط العمودي */
+export function chainSteps(wf: ChainView): TlStep[] {
+  return wf.steps.map((s) => ({
+    key: s.id, name: s.name, status: s.status, kindLabel: s.kindLabel, assignees: s.assignees.map((a) => a.name + (a.done ? ' ✓' : '')),
+    actorName: s.actedByName, at: s.endedAt, note: s.note, dueAt: s.dueAt, overdue: s.overdue, parallel: s.parallel, fallback: s.fallback, asking: s.asking,
+    progress: s.need > 1 ? tr("{0} من {1} موافقات", s.approvals, s.need) : ''
+  }));
 }
 
 /** نسخة مصغّرة للقوائم: نقاط عمودية صغيرة بخط رفيع، واسم المرحلة الحالية بجانبها */

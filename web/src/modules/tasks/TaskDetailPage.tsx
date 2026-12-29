@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { tr, trServer } from '../../lib/i18n';
-import { api, ApiError } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useAction, useApi } from '../../lib/useApi';
 import { dmy, formatDateTime, relativeTime } from '../../lib/format';
 import { Avatar, Badge, Card, CardHeader, EmptyState, ErrorBox, Loader, DangerZone } from '../../ui/Display';
@@ -11,9 +11,10 @@ import { Facts } from '../../ui/Controls';
 import { Textarea } from '../../ui/Field';
 import { ReasonDialog } from '../../ui/Decide';
 import { Dialog, useToast } from '../../ui/Overlay';
+import { useOpenFile } from '../../ui/FileViewer';
 import { Icon } from '../../ui/Icon';
 import { cx } from '../../ui/cx';
-import { ACCEPT, filePayload, openFile } from '../custody/files';
+import { ACCEPT, filePayload } from '../custody/files';
 import { PriorityMark, StatusBadge, TASK_KEYS, TaskDialog, TaskRow, useTaskLookups, useToggleDone } from './shared';
 import { RequestSteps } from '../../ui/Timeline';
 import type { TaskDetail, TaskStatus } from './types';
@@ -33,6 +34,7 @@ export default function TaskDetailPage() {
   const nav = useNavigate();
   const qc = useQueryClient();
   const toast = useToast();
+  const openFile = useOpenFile();
   const toggle = useToggleDone();
   const [editing, setEditing] = useState(false);
   const [sub, setSub] = useState(false);
@@ -71,7 +73,6 @@ export default function TaskDetailPage() {
     catch (e) { toast(e instanceof Error ? e.message : tr("تعذّر رفع الملف."), 'bad'); }
     finally { setUploading(false); }
   };
-  const view = (fid: string) => openFile('tsk.file.content', { id: fid }).catch((e) => toast(e instanceof ApiError ? e.message : tr("تعذّر فتح الملف."), 'bad'));
   const linkTo = t.linkedType === 'custody' ? '/custody/' + t.linkedId : t.linkedType === 'client' ? '/crm/clients/' + t.linkedId : t.linkedType === 'project' ? '/crm/projects/' + t.linkedId : '';
 
   return (
@@ -154,7 +155,7 @@ export default function TaskDetailPage() {
             ) : undefined} />
             {files.length ? files.map((f) => (
               <div key={f.id} className="flex items-center gap-3 border-t border-line px-5 py-2.5">
-                <button type="button" className="inline-flex min-w-0 flex-1 items-center gap-2 text-start text-accent-fg cursor-pointer" onClick={() => view(f.id)}>
+                <button type="button" className="inline-flex min-w-0 flex-1 items-center gap-2 text-start text-accent-fg cursor-pointer" onClick={() => openFile('tsk.file.content', { id: f.id })}>
                   <Icon name={f.isImage ? 'eye' : 'file'} size={16} /><span className="truncate">{f.fileName.replace(/^T-\d+_/, '')}</span>
                 </button>
                 <span className="text-[12px] text-muted">{f.uploadedByName}</span>

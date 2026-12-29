@@ -27,5 +27,6 @@ import './dashboards.test.mjs';
 import './lines.test.mjs';
 import './plans.test.mjs';
 import './plans-import.test.mjs';
+import './approvals.test.mjs';
 
 await runAll();

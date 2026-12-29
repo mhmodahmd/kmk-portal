@@ -7,6 +7,7 @@ import LoginPage from './Login';
 import ForcedChangePassword from './ChangePassword';
 import HomePage from '../modules/home/HomePage';
 import { Card, EmptyState, Loader } from '../ui/Display';
+import { FileViewerProvider } from '../ui/FileViewer';
 
 // كل وحدة تُحمَّل عند فتحها فقط
 const InboxPage = lazy(() => import('../modules/inbox/InboxPage'));
@@ -126,7 +127,7 @@ export default function App() {
   const { status, user, roles, updateRequired } = useAuth();
   // صفحة توقيع المدير تُفتح بلا حساب: #/sign/<الرمز>
   const sign = /^#\/sign\/([0-9a-f]{64})$/.exec(location.hash);
-  if (sign) return <Suspense fallback={<Loader />}><SignPage token={sign[1]} /></Suspense>;
+  if (sign) return <FileViewerProvider><Suspense fallback={<Loader />}><SignPage token={sign[1]} /></Suspense></FileViewerProvider>;
   // صفحة إيقاف رسائل المشتركين من رابط البريد، بلا حساب: #/unsub/<الرمز>
   const unsub = /^#\/unsub\/([0-9a-f]{32})$/.exec(location.hash);
   if (unsub) return <Suspense fallback={<Loader />}><UnsubPage token={unsub[1]} /></Suspense>;
@@ -155,11 +156,12 @@ export default function App() {
   return (
     <HashRouter>
       {updateRequired && <UpdateBanner />}
-      <Shell>
+      <FileViewerProvider><Shell>
         <Suspense fallback={<Loader />}>
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/inbox" element={<InboxPage />} />
+            <Route path="/inbox/:kind/:id" element={<InboxPage />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/verify" element={<VerifyPage />} />
             <Route path="/chain/:id" element={<ChainPage />} />
@@ -285,7 +287,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>
-      </Shell>
+      </Shell></FileViewerProvider>
     </HashRouter>
   );
 }

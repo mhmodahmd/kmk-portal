@@ -96,6 +96,13 @@ var Staff = {
 
   name_: function (maps, empId) { var e = maps.emps[empId]; return e ? e.fullName : ''; },
 
+  /** صاحب طلب كما يظهر لمن يقرر فيه: الاسم والمسمى والقسم. employeeId أو userId */
+  card_: function (maps, empId, userId) {
+    var e = empId ? maps.emps[empId] : (userId ? Staff.byUser_(userId) : null), u = userId ? maps.users[userId] : null;
+    if (!e) return { name: u ? u.fullName : '', jobTitle: u ? u.jobTitle || '' : '', department: '' };
+    return { name: e.fullName, jobTitle: e.jobTitle || '', department: (maps.depts[e.departmentId] || {}).name || '' };
+  },
+
   /** عرض الموظف. sensitive=false يخفي البيانات الشخصية. */
   view_: function (e, maps, opts) {
     opts = opts || {};

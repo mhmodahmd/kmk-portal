@@ -12,9 +12,10 @@ import { Dialog } from '../../ui/Overlay';
 import { ReasonDialog } from '../../ui/Decide';
 import { Icon } from '../../ui/Icon';
 import { BalanceBar, ExpenseDialog, Money, SignActions, StageBar, StatusBadge, V_TONE, dateLabel, kwd, useLookups } from './shared';
-import { ACCEPT, filePayload, openFile } from './files';
+import { ACCEPT, filePayload } from './files';
 import { QuickTaskButton } from '../tasks/shared';
 import { useToast } from '../../ui/Overlay';
+import { useOpenFile } from '../../ui/FileViewer';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import type { CustodyDetail, ExpenseView } from './types';
@@ -37,7 +38,7 @@ export default function CustodyDetailPage() {
   const toast = useToast();
   const qc = useQueryClient();
   const [uploading, setUploading] = useState('');
-  const view = (action: string, p: Record<string, unknown>, fallback?: string) => openFile(action, p, fallback).catch((e) => toast(e instanceof ApiError ? e.message : tr("تعذّر فتح الملف."), 'bad'));
+  const view = useOpenFile();
   const attach = async (expenseId: string, file?: File) => {
     if (!file) return;
     setUploading(expenseId);

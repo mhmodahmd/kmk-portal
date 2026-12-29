@@ -9,28 +9,13 @@ import { Textarea } from '../../ui/Field';
 import { SignaturePad, signatureFromFile } from '../../ui/SignaturePad';
 import { Segmented } from '../../ui/Controls';
 import { StatementDocument, VoucherDocument } from './Documents';
-import { kwd } from './shared';
 import type { StatementDoc, VoucherDoc } from './types';
-import type { ChainBrief } from '../../ui/Timeline';
+import type { Review } from '../../lib/types';
+import { ReviewBody } from '../../ui/Review';
+import { Icon } from '../../ui/Icon';
+import { cx } from '../../ui/cx';
 
-interface RequestDoc { employeeName: string; amount: number; amountInWords: string; reason: string; createdAt: string; stepName: string; wf: ChainBrief | null }
-interface SignViewData { kind: 'voucher' | 'statement' | 'request'; kindLabel: string; title: string; amount: number; managerName: string; expiresAt: string; doc: VoucherDoc | StatementDoc | RequestDoc }
-
-/** طلب العهدة كما يراه المعتمد: المبلغ والسبب ومراحل السلسلة */
-function RequestDocument({ doc }: { doc: RequestDoc }) {
-  return (
-    <div className="flex flex-col gap-3 bg-surface p-4">
-      <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
-        <dt className="text-muted">{tr("مقدّم الطلب")}</dt><dd className="m-0 font-semibold">{doc.employeeName}</dd>
-        <dt className="text-muted">{tr("المبلغ")}</dt><dd className="m-0"><span className="font-semibold num">{kwd(doc.amount)}</span><div className="text-[13px] text-muted">{doc.amountInWords}</div></dd>
-        {doc.reason && <><dt className="text-muted">{tr("السبب")}</dt><dd className="m-0">{doc.reason}</dd></>}
-        <dt className="text-muted">{tr("تاريخ الطلب")}</dt><dd className="m-0 num">{formatDateTime(doc.createdAt)}</dd>
-        <dt className="text-muted">{tr("مرحلتك")}</dt><dd className="m-0">{doc.stepName}</dd>
-      </dl>
-      {doc.wf && <div className="text-[13px] text-muted">{tr("مراحل الاعتماد: {0} من {1}", doc.wf.done, doc.wf.total)}</div>}
-    </div>
-  );
-}
+interface SignViewData { kind: 'voucher' | 'statement' | 'request'; kindLabel: string; title: string; amount: number; managerName: string; expiresAt: string; doc: VoucherDoc | StatementDoc | object; review: Review }
 
 /** صفحة اعتماد المدير (بلا حساب): الرمز السرّي في الرابط هو الصلاحية. يرسم توقيعه أو يرفع صورته، والرابط يُغلق بعد التوقيع */
 export default function SignPage({ token }: { token: string }) {
@@ -43,6 +28,7 @@ export default function SignPage({ token }: { token: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
+  const [showDoc, setShowDoc] = useState(false);
 
   const go = async (action: 'cus.sign.submit' | 'cus.sign.reject', p: Record<string, unknown>) => {
     setBusy(true); setError('');
@@ -61,13 +47,21 @@ export default function SignPage({ token }: { token: string }) {
         ) : (
           <>
             <Card className="flex flex-col gap-1">
-              <h1 className="m-0 text-[20px] font-bold">{q.data.title}</h1>
-              <span className="text-muted">{tr("بمبلغ {0} · بانتظار اعتماد {1} · الرابط صالح حتى {2}", kwd(q.data.amount), q.data.managerName, formatDateTime(q.data.expiresAt))}</span>
+              <h1 className="m-0 text-[20px] font-bold">{tr("بانتظار اعتمادك وتوقيعك")}</h1>
+              <span className="text-muted">{tr("الرابط باسم {0}، وصالح حتى {1}", q.data.managerName, formatDateTime(q.data.expiresAt))}</span>
               <span className="text-[13px] text-muted">{q.data.kind === 'request' ? tr("قرارك يُسجَّل في مرحلتك بالسلسلة باسمك، ويُغلق الرابط بعده نهائياً.") : tr("اعتمده المحاسب. بعد توقيعك يُغلق الرابط نهائياً.")}</span>
             </Card>
-            <div className="overflow-x-auto rounded-xl border border-line">
-              {q.data.kind === 'request' ? <RequestDocument doc={q.data.doc as RequestDoc} /> : q.data.kind === 'voucher' ? <VoucherDocument doc={q.data.doc as VoucherDoc} /> : <StatementDocument doc={q.data.doc as StatementDoc} />}
-            </div>
+            <ReviewBody r={q.data.review} />
+            {/* المستند الرسمي الذي يُوقَّع: ملخصه أعلاه، ونصه كاملاً هنا */}
+            {q.data.kind !== 'request' && (
+              <Card padded={false}>
+                <button type="button" aria-expanded={showDoc} onClick={() => setShowDoc((x) => !x)} className="flex min-h-12 w-full items-center gap-2.5 px-5 py-3 text-start font-semibold text-accent-fg cursor-pointer">
+                  <Icon name="file" size={18} className="shrink-0" /><span className="flex-1">{q.data.kind === 'voucher' ? tr("السند الذي ستوقّعه") : tr("كشف التسوية الذي ستوقّعه")}</span>
+                  <Icon name="chevronDown" size={18} className={cx('shrink-0 transition-transform', showDoc && 'rotate-180')} />
+                </button>
+                {showDoc && <div className="overflow-x-auto border-t border-line">{q.data.kind === 'voucher' ? <VoucherDocument doc={q.data.doc as VoucherDoc} /> : <StatementDocument doc={q.data.doc as StatementDoc} />}</div>}
+              </Card>
+            )}
             <Card className="flex flex-col gap-3">
               {!rejecting ? (
                 <>

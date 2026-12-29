@@ -145,12 +145,50 @@ var Home = {
     return items;
   },
 
-  /** قرار من صندوق الموافقات: { kind, id, approve, note }. كل وحدة تتحقق من الصلاحية بنفسها. */
+  providerOf_: function (ctx, kind) { return Home.providers_(ctx).filter(function (x) { return kind.indexOf(x.prefix) === 0; })[0]; },
+
+  /**
+   * inbox.get: { kind, id } — كل ما يحتاجه القرار في طلب واحد، بالشكل نفسه لكل الأنواع (docs/03 «صفحة القرار»):
+   * title العنوان، who صاحب الطلب، highlights الأرقام المهمة، facts بقية البيانات، reason سببه،
+   * files و fileVia المرفقات وكيف تُفتح، steps أو chain مساره، actions القرارات المتاحة وأثر كل قرار، custody بنود العهدة عند إقفالها.
+   * لا تُفتح إلا لعنصر في صندوق المستخدم الآن، أو لمن تجيز له الوحدة القرار فيه (mayDecide)، فلا يرى تفاصيل الطلب إلا من يقرر فيه.
+   */
+  review: function (ctx, p) {
+    var kind = String((p && p.kind) || ''), id = String((p && p.id) || '');
+    var provider = Home.providerOf_(ctx, kind);
+    if (!provider || !provider.review) throw appError('نوع الطلب غير معروف.');
+    var waiting = (provider.inbox(ctx) || []).some(function (x) { return x.kind === kind && x.refId === id; });
+    var r = waiting || (provider.mayDecide && provider.mayDecide(ctx, kind, id)) ? provider.review(ctx, kind, id) : null;
+    if (!r) throw appError('هذا الطلب لم يعد بانتظار قرارك.', 'NOT_WAITING');
+    return Object.assign({ kind: kind, refId: id }, Home.reviewShape_(r));
+  },
+
+  /** شكل واحد لكل الأنواع: ما لم تملأه الوحدة يبقى فارغاً، وما زاد عنه من حساباتها الداخلية لا يخرج */
+  reviewShape_: function (r) {
+    var out = {
+      typeLabel: '', title: '', who: null, createdAt: '', status: '', overdue: false, onBehalfOf: '', highlights: [], facts: [], reasonLabel: 'السبب', reason: '', files: [], fileVia: null,
+      steps: [], start: null, chain: null, actions: [], settle: null, custody: null, link: null, signLink: ''
+    };
+    Object.keys(out).forEach(function (k) { if (r[k] !== undefined && r[k] !== null) out[k] = r[k]; });
+    return out;
+  },
+
+  /**
+   * قرار من صندوق الموافقات: { kind, id, approve, note } أو { …, action: approve | return | reject }.
+   * كل وحدة تتحقق من الصلاحية بنفسها. settlementMethod و paymentMethod و chequeNo لتسوية إقفال العهدة.
+   */
   decide: function (ctx, p) {
-    var kind = String((p && p.kind) || '');
-    var provider = Home.providers_(ctx).filter(function (x) { return kind.indexOf(x.prefix) === 0; })[0];
+    p = p || {};
+    var kind = String(p.kind || ''), action = String(p.action || '');
+    var provider = Home.providerOf_(ctx, kind);
     if (!provider || !provider.decide) throw appError('نوع الطلب غير معروف.');
-    if (provider.decide(ctx, kind, { id: p.id, approve: p.approve, note: p.note }) === null) throw appError('نوع الطلب غير معروف.');
+    if (action && ['approve', 'return', 'reject'].indexOf(action) < 0) throw appError('الإجراء غير معروف.');
+    if (action === 'return' && kind !== 'wf.step' && kind !== 'tsk.review') throw appError('لا يُعاد هذا الطلب للتعديل. اعتمده أو ارفضه.');
+    var d = {
+      id: p.id, approve: action ? action === 'approve' : p.approve, action: action, note: p.note,
+      settlementMethod: p.settlementMethod, paymentMethod: p.paymentMethod, chequeNo: p.chequeNo
+    };
+    if (provider.decide(ctx, kind, d) === null) throw appError('نوع الطلب غير معروف.');
     return true;
   }
 };

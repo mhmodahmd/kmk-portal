@@ -4,12 +4,10 @@ import { useState } from 'react';
 import type { Correction } from '../../lib/types';
 import { dmy, relativeTime } from '../../lib/format';
 import { useAction, useApi } from '../../lib/useApi';
-import { api } from '../../lib/api';
-import { useQueryClient } from '@tanstack/react-query';
 import { Avatar, Badge, Card, CardHeader, EmptyState, ErrorBox, ListRow, Skeleton } from '../../ui/Display';
-import { Segmented, Facts } from '../../ui/Controls';
+import { Segmented } from '../../ui/Controls';
 import { Button } from '../../ui/Button';
-import { DecideDialog } from '../../ui/Decide';
+import { ReviewLink } from '../../ui/Review';
 import { CORR_TONE, CorrectionDialog, useAttendanceScope } from './shared';
 
 function times(c: Correction) {
@@ -45,10 +43,8 @@ export default function CorrectionsPage() {
 }
 
 function TeamCorrections() {
-  const qc = useQueryClient();
   const [status, setStatus] = useState<'pending' | 'all'>('pending');
   const q = useApi<Correction[]>('att.correction.list', { status });
-  const [sel, setSel] = useState<Correction | null>(null);
   return (
     <Card padded={false}>
       <CardHeader title={tr("طلبات الموظفين")} action={<Segmented label={tr("الحالة")} value={status} onChange={setStatus} options={[{ value: 'pending', label: tr("بانتظار القرار") }, { value: 'all', label: tr("الكل") }]} />} />
@@ -60,18 +56,8 @@ function TeamCorrections() {
           sub={<>{c.dayName} {dmy(c.date)} · {times(c)} · {relativeTime(c.createdAt)}</>}
           note={<RequestSteps wf={c.wf} steps={c.steps} />}
           badge={<Badge tone={CORR_TONE[c.status]}>{c.statusLabel}</Badge>}
-          actions={c.status === 'pending' && <Button size="sm" variant="primary" onClick={() => setSel(c)}>{tr("اعتماد أو رفض")}</Button>} />
+          actions={c.status === 'pending' && <ReviewLink kind="att.correction" id={c.id} />} />
       ))}
-      <DecideDialog open={!!sel} onClose={() => setSel(null)} title={tr("طلب تصحيح بصمة")}
-        onDecide={async (approve, note) => {
-          await api('att.correction.decide', { id: sel!.id, approve, note });
-          ['att.correction.list', 'inbox.list', 'home.summary', 'att.records', 'att.board'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
-        }}>
-        {sel && <>
-          <Facts items={[{ k: tr("الموظف"), v: sel.name }, { k: tr("النوع"), v: sel.kindLabel }, { k: tr("اليوم"), v: `${sel.dayName} ${dmy(sel.date)}` }, { k: tr("الوقت المطلوب"), v: times(sel) }]} />
-          <div className="rounded-lg bg-bg p-3 text-[13px] leading-relaxed text-muted">{tr("السبب:")} {sel.reason}</div>
-        </>}
-      </DecideDialog>
     </Card>
   );
 }

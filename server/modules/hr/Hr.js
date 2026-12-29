@@ -209,6 +209,7 @@ var Hr = {
           { key: 'hr.leave:days', label: 'الإجازة: عدد الأيام', kind: 'number', options: [] }
         ];
       },
+      review_: Hr.leaveReview_,
       onEvent_: function (ctx, event, inst) { Hr.wfApply_('LeaveRequests', ctx, event, inst, 'leave'); },
       resubmit_: function (ctx, inst) { Db.update('hr', 'LeaveRequests', inst.entityId, { status: 'in_chain', decisionNote: '' }); },
       canSee_: function (ctx, id) { var r = Db.get('hr', 'LeaveRequests', id); return !!r && Hr.canSeeRequest_(ctx, r.employeeId); },
@@ -234,6 +235,7 @@ var Hr = {
       conditionFields_: function () {
         return [{ key: '$dept', label: 'قسم المنشئ', kind: 'select', options: Hr.deptOptions_() }, { key: 'hr.overtime:minutes', label: 'العمل الإضافي: الدقائق', kind: 'number', options: [] }];
       },
+      review_: Hr.otReview_,
       onEvent_: function (ctx, event, inst) { Hr.wfApply_('OvertimeRequests', ctx, event, inst, 'ot'); },
       resubmit_: function (ctx, inst) { Db.update('hr', 'OvertimeRequests', inst.entityId, { status: 'in_chain', decisionNote: '' }); },
       canSee_: function (ctx, id) { var o = Db.get('hr', 'OvertimeRequests', id); return !!o && Hr.canSeeRequest_(ctx, o.employeeId); },
@@ -860,6 +862,63 @@ var Hr = {
       });
     });
     return items;
+  },
+
+  /** ما يحتاجه القرار في طلب إجازة: المدة والرصيد بعدها */
+  leaveReview_: function (ctx, id) {
+    var r = Db.get('hr', 'LeaveRequests', id), maps = Staff.maps_(), types = indexBy_(Hr.types_()), t = types[r.typeId], v = Hr.leaveView_(r, maps, types), emp = maps.emps[r.employeeId];
+    var year = r.from.slice(0, 4), bal = t ? Hr.balanceOf_(r.employeeId, t, year, Db.view('hr', 'LeaveRequests'), Db.view('hr', 'LeaveBalances')) : null;
+    var limited = bal && !bal.unlimited, short = limited && bal.available < 0;
+    return {
+      typeLabel: 'إجازة', title: 'طلب ' + v.typeName + ' لمدة ' + daysText_(r.days), who: Staff.card_(maps, r.employeeId), createdAt: r.createdAt,
+      highlights: [{ k: 'أيام العمل', v: daysText_(r.days, true) }, { k: 'من', v: dayDmy_(r.from) }, { k: 'إلى', v: dayDmy_(r.to) }]
+        .concat(limited ? [{ k: 'الرصيد بعد الاعتماد', v: daysText_(bal.available, true), tone: short ? 'bad' : 'ok' }] : []),
+      facts: (bal ? [{ k: 'المستخدم في ' + year, v: daysText_(bal.used, true) }] : []).concat(r.managerNote ? [{ k: 'ملاحظة المدير المباشر', v: r.managerNote }] : []),
+      reason: r.reason, short: short, steps: v.steps, start: { by: v.name, at: r.createdAt },
+      results: {
+        approved: limited ? 'تصبح الإجازة معتمدة وتُخصم من الرصيد، ويصل الإشعار إلى الموظف.' : 'تصبح الإجازة معتمدة، ويصل الإشعار إلى الموظف.',
+        rejected: 'ينتهي الطلب بلا خصم من الرصيد، ويصل السبب إلى الموظف.'
+      }
+    };
+  },
+
+  /** ما يحتاجه القرار في طلب عمل إضافي: المدة، والإضافي المعتمد في الشهر */
+  otReview_: function (ctx, id) {
+    var o = Db.get('hr', 'OvertimeRequests', id), maps = Staff.maps_(), cal = Hr.calendar_();
+    var month = o.date.slice(0, 7), sum = cal.ot.filter(function (x) { return x.employeeId === o.employeeId && x.date.slice(0, 7) === month; }).reduce(function (a, x) { return a + x.minutes; }, 0);
+    var name = Staff.name_(maps, o.employeeId);
+    return {
+      typeLabel: 'عمل إضافي', title: 'طلب عمل إضافي لمدة ' + minutesText_(o.minutes), who: Staff.card_(maps, o.employeeId), createdAt: o.createdAt,
+      highlights: [{ k: 'المدة', v: minutesText_(o.minutes, true) }, { k: 'اليوم', v: dayDmy_(o.date) }, { k: 'المعتمد له في الشهر نفسه', v: sum ? minutesText_(sum, true) : 'لا شيء' }],
+      reason: o.reason, start: { by: name, at: o.createdAt }, steps: [Hr.singleStep_('المدير المباشر أو الموارد البشرية', o)],
+      results: { approved: 'يُحتسب الوقت عملاً إضافياً في تقرير الحضور، ويصل الإشعار إلى الموظف.', rejected: 'لا يُحتسب الوقت، ويصل السبب إلى الموظف.' }
+    };
+  },
+
+  /** الموارد البشرية تقرر في إجازة لم يقرر فيها المدير المباشر بعد، وهي ليست في صندوقها (decideLeave_) */
+  mayDecide_: function (ctx, kind, id) {
+    var r = kind === 'hr.leave' && Hr.isHr_(ctx) ? Db.get('hr', 'LeaveRequests', id) : null, me = Staff.ofCtx_(ctx);
+    return !!r && r.status === 'pending_manager' && (!me || me.id !== r.employeeId || !!ctx.user.isSuperAdmin);
+  },
+
+  review_: function (ctx, kind, id) {
+    var r, hr = Hr.isHr_(ctx);
+    if (kind === 'hr.leave') {
+      r = Hr.leaveReview_(ctx, id);
+      var st = Db.get('hr', 'LeaveRequests', id).status;
+      r.status = LEAVE_STATUS[st];
+      // المدير المباشر يحيل إلى الموارد البشرية، واعتمادها هو النهائي (decideLeave_)
+      r.actions = [
+        hr ? reviewAction_('approve', 'اعتماد', r.results.approved, { blocked: r.short ? 'الرصيد لا يكفي. عدّل الرصيد أولاً أو ارفض الطلب.' : '' })
+          : reviewAction_('approve', 'اعتماد', 'ينتقل الطلب إلى الموارد البشرية، واعتمادها هو النهائي.'),
+        reviewAction_('reject', 'رفض', r.results.rejected)
+      ];
+    } else if (kind === 'hr.ot') {
+      r = Hr.otReview_(ctx, id);
+      r.status = OT_STATUS.pending;
+      r.actions = [reviewAction_('approve', 'اعتماد', r.results.approved), reviewAction_('reject', 'رفض', r.results.rejected)];
+    } else return null;
+    return r;
   },
 
   decide_: function (ctx, kind, p) {

@@ -1110,7 +1110,9 @@ var Workflow = {
     var u = ctx.user.id;
     return {
       entity: { number: ent.number, title: ent.title, moduleLabel: ent.moduleLabel, facts: ent.facts || [], files: ent.files || [], link: host.page_ ? host.page_(inst.entityId, ctx) : '', canResubmit: inst.status === 'returned' && ent.createdBy === u && !!host.resubmit_ },
-      chain: Workflow.view_(ctx, inst)
+      chain: Workflow.view_(ctx, inst),
+      // لصاحب المرحلة الحالية: تفاصيل القرار كما في صندوق الموافقات
+      review: (function () { var r = Workflow.review_(ctx, 'wf.step', inst.id); return r ? Object.assign({ kind: 'wf.step', refId: inst.id }, Home.reviewShape_(r)) : null; })()
     };
   },
 
@@ -1160,25 +1162,83 @@ var Workflow = {
       var steps = Workflow.stepsOf_(inst.id), now = nowIso();
       out.push({
         id: 'wf.step:' + s.id, kind: 'wf.step', refId: inst.id, module: 'workflow', moduleLabel: ent.moduleLabel + ' · ' + s.name,
-        title: ent.number + ' · ' + ent.title, who: Workflow.userName_(users, ent.createdBy) + (behalf ? ' · نيابةً عن ' + Workflow.userName_(users, behalf) : ''),
+        title: ent.number + ' · ' + ent.title, who: (ent.who || Workflow.userName_(users, ent.createdBy)) + (behalf ? ' · نيابةً عن ' + Workflow.userName_(users, behalf) : ''),
         createdAt: s.startedAt, status: (WF.KIND[s.kind] || s.kind) + (s.dueAt && s.dueAt < now ? ' · متأخرة' : ''),
-        note: '', needsNoteOnReject: true,
+        overdue: !!s.dueAt && s.dueAt < now, note: '', needsNoteOnReject: true,
         facts: [{ k: 'السلسلة', v: inst.templateName || '' }, { k: 'المرحلة', v: s.order + ' من ' + steps.length }].concat(s.dueAt ? [{ k: 'الموعد', v: dmy_(localDate_(new Date(s.dueAt).getTime())) }] : []).concat(ent.facts || []),
         approveLabel: s.kind === 'review' ? 'تمت المراجعة' : s.kind === 'execute' ? 'تم التنفيذ' : s.kind === 'sign' ? 'التوقيع من صفحة المستند' : 'اعتماد', rejectLabel: 'إعادة للتعديل',
-        linkOnly: s.kind === 'sign',
+        linkOnly: s.kind === 'sign', page: host.system ? '' : Workflow.linkOf_(host, inst, u), // المستند يُقرأ ويُقرر فيه من صفحته
         link: Workflow.linkOf_(host, inst, u)
       });
     });
     return out;
   },
 
-  /** القرار من الصندوق: الاعتماد، والرفض فيه «إعادة للتعديل» بسبب. الرفض النهائي من صفحة المستند */
+  /**
+   * تفاصيل القرار في مرحلة (inbox.get و wf.get): محتوى الطلب من مضيفه (review_)، ومسار السلسلة، وأثر كل قرار.
+   * null إن لم تكن المرحلة الحالية للمستخدم.
+   */
+  review_: function (ctx, kind, instId) {
+    if (kind !== 'wf.step') return null;
+    var inst = Db.get('workflow', 'WfInstances', String(instId || ''));
+    var host = inst && Workflow.host_(inst.module), ent = host && host.entity_(inst.entityId);
+    if (!ent || inst.status !== 'running') return null;
+    var step = Workflow.myStep_(ctx, inst, ent);
+    if (!step || step.asking) return null;
+    var users = indexBy_(Db.view('core', 'Users')), behalf = Workflow.actingFor_(ctx, step, ent), now = nowIso();
+    var r = host.review_ ? host.review_(ctx, inst.entityId, { inst: inst, approver: { userId: behalf || ctx.user.id, by: ctx.user.id } })
+      : { typeLabel: ent.moduleLabel, title: ent.number + ' · ' + ent.title, who: Staff.card_(Staff.maps_(), '', ent.createdBy), createdAt: inst.startedAt, facts: ent.facts || [] };
+    var opens = !!host.system && Permissions.has(ctx, host.module) && host.canSee_ && host.canSee_(ctx, inst.entityId) && host.page_;
+    var own = host.link_ && host.link_(inst.entityId, ctx.user.id);
+    return Object.assign(r, {
+      status: WF.KIND[step.kind] || step.kind, overdue: !!step.dueAt && step.dueAt < now, onBehalfOf: behalf ? Workflow.userName_(users, behalf) : '',
+      steps: [], start: null, chain: Workflow.view_(ctx, inst), fileVia: { action: 'wf.file', payload: { instanceId: inst.id } },
+      actions: Workflow.reviewActions_(ctx, inst, step, ent, host, users, r), signLink: step.kind === 'sign' ? Workflow.linkOf_(host, inst, ctx.user.id) : '',
+      link: own ? { to: own, label: 'فتح المستند' } : opens ? { to: host.page_(inst.entityId, ctx), label: 'فتح الصفحة الكاملة' } : null
+    });
+  },
+
+  /** أثر الاعتماد الآن بجملة: بقية معتمدي المرحلة، أو مرحلة موازية، أو المرحلة التالية ومسؤولها، أو النتيجة النهائية */
+  approveEffect_: function (inst, step, ent, users, results) {
+    var names = function (ids) { return ids.map(function (u) { return Workflow.userName_(users, u); }).filter(Boolean).join('، '); };
+    var list = step.assignees || [], got = (step.approvals || []).length + 1;
+    if (step.mode === 'all' && got < list.length) return 'يُسجَّل اعتمادك، وتكتمل المرحلة باعتماد كل مسؤوليها.';
+    var need = Math.min(step.count || 1, list.length);
+    if (step.mode === 'count' && got < need) return 'يُسجَّل اعتمادك، وتكتمل المرحلة عند ' + need + ' اعتمادات.';
+    var steps = Workflow.stepsOf_(inst.id);
+    var beside = steps.filter(function (s) { return s.group === step.group && s.status === 'current' && s.id !== step.id; });
+    if (beside.length) return 'يُسجَّل قرارك، وينتظر الطلب المرحلة الموازية: ' + beside.map(function (s) { return s.name; }).join('، ') + '.';
+    var after = steps.filter(function (s) {
+      var cfg = s.config || {};
+      return s.group > step.group && s.status === 'pending' && cfg.kind !== 'inform' && !(cfg.condition && !Workflow.test_(cfg.condition, ent.values));
+    });
+    var group = after.reduce(function (g, s) { return g === null || s.group < g ? s.group : g; }, null);
+    if (group === null) return 'هذه آخر مرحلة. ' + (results.approved || 'يصبح الطلب معتمداً، ويصل الإشعار إلى صاحبه.');
+    var next = after.filter(function (s) { return s.group === group; }), who = [];
+    next.forEach(function (s) { who = who.concat(Workflow.resolve_(s.config || {}, inst.module, ent.createdBy, ent.parties).ids); });
+    var stage = next.map(function (s) { return s.name; }).join('، '), people = names(who.filter(function (u, i, a) { return a.indexOf(u) === i; }));
+    return people ? 'ينتقل إلى المرحلة التالية: ' + stage + ' (' + people + ').' : 'ينتقل إلى المرحلة التالية: ' + stage + '.';
+  },
+
+  /** قرارات المرحلة وأثر كل منها. مرحلة إعدادها «الرفض يعيد للمنشئ» لا رفض نهائي فيها */
+  reviewActions_: function (ctx, inst, step, ent, host, users, r) {
+    var results = r.results || {}, owner = Workflow.userName_(users, ent.createdBy), out = [];
+    if (step.kind !== 'sign') {
+      out.push(reviewAction_('approve', step.kind === 'review' ? 'تمت المراجعة' : step.kind === 'execute' ? 'تم التنفيذ' : 'اعتماد', Workflow.approveEffect_(inst, step, ent, users, results), { blocked: r.blocked || '' }));
+    }
+    out.push(reviewAction_('return', 'إعادة للتعديل', owner ? 'يعود إلى ' + owner + ' لتعديله، ثم يرجع إلى هذه المرحلة بعد إعادة إرساله.' : 'يعود إلى منشئه لتعديله، ثم يرجع إلى هذه المرحلة.'));
+    if ((step.config || {}).onReject !== 'creator') out.push(reviewAction_('reject', 'رفض', results.rejected || 'تنتهي السلسلة بالرفض، ويصل السبب إلى المنشئ.'));
+    out.push(reviewAction_('ask', 'طلب استيضاح', 'تبقى المرحلة عندك حتى يصل الرد.'), reviewAction_('forward', 'إحالة', 'تنتقل المرحلة إلى من تختاره ليقرر فيها بدلاً منك.'));
+    return out;
+  },
+
+  /** القرار من الصندوق: { id, approve } أو { id, action: approve | return | reject }. بلا action يكون الرفض «إعادة للتعديل» */
   decide_: function (ctx, kind, p) {
     if (kind !== 'wf.step') return null;
     var inst = Db.get('workflow', 'WfInstances', String(p.id || ''));
     var st = inst ? Workflow.myStep_(ctx, inst, Workflow.host_(inst.module).entity_(inst.entityId) || {}) : null;
     if (st && st.kind === 'sign' && p.approve) throw appError('هذه مرحلة توقيع: وقّع من صفحة المستند.');
-    return Workflow.act(ctx, { instanceId: p.id, stepId: st ? st.id : '', action: p.approve ? 'approve' : 'return', note: p.note });
+    return Workflow.act(ctx, { instanceId: p.id, stepId: st ? st.id : '', action: p.action || (p.approve ? 'approve' : 'return'), note: p.note });
   },
 
   /** مرشّحو «بانتظار قرارك»: مسؤولو المراحل الحالية ومن فوّضوهم */

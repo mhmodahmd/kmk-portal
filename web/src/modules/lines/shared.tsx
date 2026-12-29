@@ -34,7 +34,7 @@ export function LinLayout() {
   ];
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader eyebrow={tr("المالية")} title={tr("خطوط الهاتف")}
+      <PageHeader title={tr("خطوط الهاتف")}
         subtitle={canView ? tr("خطوط الشركة لدى زين: مع من كل خط، ونقله، وفواتيره الشهرية ومن يدفعها") : tr("خطك المسجل باسم الشركة وفواتيره")} />
       {canView && <TabNav label={tr("أقسام خطوط الهاتف")} items={items} />}
       <Outlet />

@@ -20,7 +20,7 @@ export default function AttendanceLayout() {
   ];
   return (
     <div className="flex flex-col gap-4">
-      <div className="no-print"><PageHeader eyebrow={tr("الموظفون")} title={tr("الحضور والانصراف")} /></div>
+      <div className="no-print"><PageHeader title={tr("الحضور والانصراف")} /></div>
       <TabNav label={tr("أقسام الحضور")} items={items} />
       <Outlet />
     </div>

@@ -19,7 +19,7 @@ export default function CustodyLayout() {
   ];
   return (
     <div className="flex flex-col gap-4">
-      <div className="no-print"><PageHeader eyebrow={tr("المالية")} title={tr("العهد والنثريات")} /></div>
+      <div className="no-print"><PageHeader title={tr("العهد والنثريات")} /></div>
       <div className="no-print"><TabNav label={tr("أقسام العهد")} items={items} /></div>
       <Outlet />
     </div>

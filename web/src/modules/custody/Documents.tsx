@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { tr } from '../../lib/i18n';
 import { useApi } from '../../lib/useApi';
+import { useMedia } from '../../lib/useMedia';
 import { formatDateTime } from '../../lib/format';
 import { ErrorBox, Loader } from '../../ui/Display';
 import { Button } from '../../ui/Button';
@@ -41,10 +42,10 @@ function SignArea({ box }: { box: SignBox }) {
 export function VoucherDocument({ doc }: { doc: VoucherDoc }) {
   const v = doc.voucher;
   const row = (k: string, val: string) => (
-    <div className="flex gap-3 border-b border-line py-2"><span className="w-32 shrink-0 text-muted">{k}</span><span className="min-w-0 flex-1 font-medium">{val}</span></div>
+    <div className="flex gap-3 border-b border-line py-2"><span className="w-24 shrink-0 text-muted sm:w-32 print:w-32">{k}</span><span className="min-w-0 flex-1 font-medium">{val}</span></div>
   );
   return (
-    <div className="kmk-doc flex flex-col gap-4 bg-white p-6 text-[14px] text-black">
+    <div className="kmk-doc flex flex-col gap-4 bg-white p-4 text-[14px] text-black sm:p-6 print:p-6">
       <Head company={doc.company} title={v.typeLabel} sub={v.number} />
       {v.status === 'cancelled' && <div className="rounded border-2 border-bad px-3 py-2 text-center font-bold text-bad">{tr("ملغي: {0}", v.cancelReason)}</div>}
       {v.status === 'signing' && <div className="rounded border-2 border-dashed border-black/40 px-3 py-2 text-center font-bold">{tr("بانتظار اعتماد المدير — غير ساري بعد")}</div>}
@@ -68,8 +69,10 @@ export function VoucherDocument({ doc }: { doc: VoucherDoc }) {
 export function StatementDocument({ doc }: { doc: StatementDoc }) {
   const c = doc.custody;
   let n = 0;
+  // على الجوال كل بند بطاقة، فتظهر المبالغ كاملة. الورقة المطبوعة تبقى جدولاً
+  const phone = useMedia('(max-width: 639px)');
   return (
-    <div className="kmk-doc flex flex-col gap-4 bg-white p-6 text-[13px] text-black">
+    <div className="kmk-doc flex flex-col gap-4 bg-white p-4 text-[13px] text-black sm:p-6 print:p-6">
       <Head company={doc.company} title={tr("كشف تسوية عهدة")} sub={c.id} />
       <div className="grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-3">
         <span>{tr("الموظف:")} <b>{c.employeeName}</b></span>
@@ -79,17 +82,18 @@ export function StatementDocument({ doc }: { doc: StatementDoc }) {
         <span>{tr("الرصيد المرحّل:")} <b className="num ltr inline-block">{kwd(c.carriedBalance)}</b></span>
         <span>{tr("مقبوضات إضافية:")} <b className="num ltr inline-block">{kwd(c.totalReceipts)}</b></span>
       </div>
+      <div className={cx(phone && 'kmk-cards rounded-lg border border-print-line print:rounded-none print:border-0')}>
       <table className="w-full border-collapse text-start">
         <thead><tr className="bg-print-head">{['#', tr("التاريخ"), tr("البيان"), tr("التصنيف"), tr("المستند"), tr("المبلغ")].map((h) => <th key={h} className="border border-print-line px-2 py-1.5 text-start">{h}</th>)}</tr></thead>
         <tbody>
           {doc.expenses.map((e) => (
             <tr key={e.id}>
-              <td className="border border-print-line px-2 py-1 num">{e.entryType === 'expense' ? ++n : '+'}</td>
-              <td className="border border-print-line px-2 py-1 num whitespace-nowrap">{dateLabel(e.date)}</td>
-              <td className="border border-print-line px-2 py-1">{e.description}{e.project ? ' — ' + e.project : ''}</td>
-              <td className="border border-print-line px-2 py-1">{e.entryType === 'receipt' ? e.entryLabel : e.category}</td>
-              <td className="border border-print-line px-2 py-1">{e.docType || (e.noAttachmentReason ? tr("بلا مرفق") : '')}</td>
-              <td className="border border-print-line px-2 py-1 num ltr text-right whitespace-nowrap">{kwd(e.entryType === 'receipt' ? e.amount : e.amount, false)}</td>
+              <td data-skip className="border border-print-line px-2 py-1 num">{e.entryType === 'expense' ? ++n : '+'}</td>
+              <td data-label={tr("التاريخ")} className="border border-print-line px-2 py-1 num whitespace-nowrap">{dateLabel(e.date)}</td>
+              <td data-title className="border border-print-line px-2 py-1 max-sm:font-semibold print:font-normal"><span className="only-cards num">{e.entryType === 'expense' ? n + '. ' : '+ '}</span>{e.description}{e.project ? ' — ' + e.project : ''}</td>
+              <td data-label={tr("التصنيف")} className="border border-print-line px-2 py-1">{e.entryType === 'receipt' ? e.entryLabel : e.category}</td>
+              <td data-label={tr("المستند")} data-empty={e.docType || e.noAttachmentReason ? undefined : ''} className="border border-print-line px-2 py-1">{e.docType || (e.noAttachmentReason ? tr("بلا مرفق") : '')}</td>
+              <td data-lead data-label={tr("المبلغ")} className="border border-print-line px-2 py-1 num text-right whitespace-nowrap"><span className="ltr inline-block">{kwd(e.amount, false)}</span></td>
             </tr>
           ))}
         </tbody>
@@ -98,8 +102,9 @@ export function StatementDocument({ doc }: { doc: StatementDoc }) {
           <tr><td colSpan={5} className="border border-print-line px-2 py-1.5 font-bold">{tr("الرصيد المتبقي")}</td><td className="border border-print-line px-2 py-1.5 font-bold num ltr text-right">{kwd(c.remaining, false)}</td></tr>
         </tfoot>
       </table>
+      </div>
       {c.settlementLabel && <span>{tr("طريقة التسوية: {0}", c.settlementLabel)}{doc.vouchers.find((v) => v.id === c.settlementVoucherId) ? ' — ' + doc.vouchers.find((v) => v.id === c.settlementVoucherId)!.number : ''}</span>}
-      <div className="mt-6 grid grid-cols-3 gap-6">
+      <div className="mt-6 grid grid-cols-3 gap-3 sm:gap-6 print:gap-6">
         <SignArea box={{ label: tr("صاحب العهدة"), name: doc.signs.holder.name, image: doc.signs.holder.image }} />
         <SignArea box={{ label: tr("المحاسب"), name: doc.signs.reviewer.name, image: doc.signs.reviewer.image }} />
         <SignArea box={{ label: tr("المدير"), name: doc.signs.manager.name, image: doc.signs.manager.image }} />

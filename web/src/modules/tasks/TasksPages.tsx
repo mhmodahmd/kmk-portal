@@ -5,8 +5,9 @@ import { tr } from '../../lib/i18n';
 import { useApi } from '../../lib/useApi';
 import { Card, CardHeader, EmptyState, ErrorBox, Loader, PageHeader } from '../../ui/Display';
 import { Button } from '../../ui/Button';
-import { SearchBox, Segmented, TabNav } from '../../ui/Controls';
-import { Select } from '../../ui/Field';
+import { FilterBar, Segmented, TabNav } from '../../ui/Controls';
+import { useViewState } from '../../lib/viewState';
+import { useAutoOpen } from '../../lib/useAutoOpen';
 import { ModeToggle, TODAY, TaskDialog, TaskRow, matchTask, useTaskLookups, useTaskMode, useToggleDone } from './shared';
 import { TaskBoard } from './BoardPage';
 import type { TaskView } from './types';
@@ -14,6 +15,7 @@ import type { TaskView } from './types';
 export function TasksLayout() {
   const lk = useTaskLookups();
   const [creating, setCreating] = useState(false);
+  useAutoOpen(() => setCreating(true));
   const L = lk.data;
   const items = [
     { to: '/tasks', label: tr("مهامي"), end: true },
@@ -26,7 +28,7 @@ export function TasksLayout() {
   ];
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader eyebrow={tr("العمل")} title={tr("المهام")} actions={<Button variant="primary" icon="plus" onClick={() => setCreating(true)}>{tr("مهمة جديدة")}</Button>} />
+      <PageHeader title={tr("المهام والخطط")} actions={<Button variant="primary" icon="plus" onClick={() => setCreating(true)}>{tr("مهمة جديدة")}</Button>} />
       <TabNav label={tr("أقسام المهام")} items={items} />
       <Outlet />
       {creating && <TaskDialog open onClose={() => setCreating(false)} initial={{}} />}
@@ -45,20 +47,17 @@ export function MyTasksPage() {
   const lk = useTaskLookups();
   const toggle = useToggleDone();
   const [mode, setMode] = useTaskMode();
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useViewState('tsk.mine.q', '');
   const [allDone, setAllDone] = useState(false);
   const today = lk.data?.today || '';
   const all = q.data || [];
   const found = useMemo(() => all.filter((t) => matchTask(t, search)), [all, search]);
   const toolbar = (
-    <div className="flex flex-wrap items-center gap-3">
-      <SearchBox id="tsk-mine-search" value={search} onChange={setSearch} placeholder={SEARCH_HINT} />
-      <ModeToggle value={mode} onChange={setMode} />
-    </div>
+    <FilterBar id="tsk-mine-search" search={search} onSearch={setSearch} placeholder={SEARCH_HINT} actions={<ModeToggle value={mode} onChange={setMode} />} />
   );
   if (q.isError) return <div className="flex flex-col gap-3">{toolbar}<ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} /></div>;
   if (!q.data) return <div className="flex flex-col gap-3">{toolbar}<Loader /></div>;
-  if (!all.length) return <div className="flex flex-col gap-3">{toolbar}<Card><EmptyState title={tr("لا مهام لديك")} body={tr("المهام التي تُسند إليك تظهر هنا مرتبة حسب موعدها.")} /></Card></div>;
+  if (!all.length) return <div className="flex flex-col gap-3">{toolbar}<Card><EmptyState icon="tasks" title={tr("لا مهام لديك")} body={tr("المهام التي تُسند إليك تظهر هنا مرتبة حسب موعدها.")} /></Card></div>;
   const searching = search.trim().length > 0;
   const noMatch = searching && !found.length ? <Card><EmptyState title={tr("لا نتائج لـ «{0}»", search.trim())} body={tr("جرّب كلمة أخرى، أو ابحث في «كل المهام» و«أسندتها».")} /></Card> : null;
   if (mode === 'board') return <div className="flex flex-col gap-3">{toolbar}{noMatch || <TaskBoard tasks={found} />}</div>;
@@ -90,12 +89,13 @@ export function MyTasksPage() {
 /** قوائم: أسندتها، أتابعها، فريقي، الكل — مع التصفية */
 export function TaskListPage({ view }: { view: 'created' | 'watching' | 'team' | 'all' }) {
   const lk = useTaskLookups();
-  const [status, setStatus] = useState<'open' | 'review' | 'done' | 'all'>('open');
-  const [assignee, setAssignee] = useState('');
-  const [project, setProject] = useState('');
+  const k = 'tsk.' + view;
+  const [status, setStatus] = useViewState<'open' | 'review' | 'done' | 'all'>(k + '.status', 'open');
+  const [assignee, setAssignee] = useViewState(k + '.assignee', '');
+  const [project, setProject] = useViewState(k + '.project', '');
   // '' الكل · none بلا خطط · أو معرّف خطة
-  const [plan, setPlan] = useState('');
-  const [search, setSearch] = useState('');
+  const [plan, setPlan] = useViewState(k + '.plan', '');
+  const [search, setSearch] = useViewState(k + '.q', '');
   const [mode, setMode] = useTaskMode();
   const board = mode === 'board';
   // اللوحة تعرض الحالات كلها أعمدةً (والمنجزة الحديثة فقط)، فلا تُطبَّق عليها تصفية الحالة
@@ -113,29 +113,20 @@ export function TaskListPage({ view }: { view: 'created' | 'watching' | 'team' |
   const people = view === 'all' ? L?.everyone : L?.people;
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-end gap-3">
-        {!board && <Segmented label={tr("الحالة")} value={status} onChange={setStatus}
+      <FilterBar id="tsk-search" search={search} onSearch={setSearch} placeholder={SEARCH_HINT} count={q.data && tr("{0} مهمة", rows.length)}
+        lead={!board && <Segmented label={tr("الحالة")} value={status} onChange={setStatus}
           options={[{ value: 'open', label: tr("المفتوحة") }, { value: 'review', label: tr("بانتظار مراجعة") }, { value: 'done', label: tr("المنجزة") }, { value: 'all', label: tr("الكل") }]} />}
-        {view !== 'watching' && (people?.length || 0) > 1 && (
-          <Select label={tr("المسؤول")} className="w-44" value={assignee} onChange={(e) => setAssignee(e.target.value)}
-            options={[{ value: '', label: tr("الكل") }, ...(people || []).map((p) => ({ value: p.id, label: p.name }))]} />
-        )}
-        {(L?.projects.length || 0) > 0 && (
-          <Select label={tr("المشروع")} className="w-44" value={project} onChange={(e) => setProject(e.target.value)}
-            options={[{ value: '', label: tr("الكل") }, ...(L?.projects || []).map((p) => ({ value: p.id, label: p.name }))]} />
-        )}
-        {(L?.plans?.length || 0) > 0 && (
-          <Select label={tr("الخطة")} className="w-44" value={plan} onChange={(e) => setPlan(e.target.value)}
-            options={[{ value: '', label: tr("الكل") }, { value: 'none', label: tr("بلا خطط") }, ...(L?.plans || []).map((p) => ({ value: p.id, label: p.name }))]} />
-        )}
-        <div className="min-w-[200px] flex-1"><SearchBox id="tsk-search" value={search} onChange={setSearch} placeholder={SEARCH_HINT} /></div>
-        <ModeToggle value={mode} onChange={setMode} />
-      </div>
+        filters={[
+          view !== 'watching' && (people?.length || 0) > 1 && { key: 'assignee', label: tr("المسؤول"), value: assignee, onChange: setAssignee, options: [{ value: '', label: tr("الكل") }, ...(people || []).map((p) => ({ value: p.id, label: p.name }))] },
+          (L?.projects.length || 0) > 0 && { key: 'project', label: tr("المشروع"), value: project, onChange: setProject, options: [{ value: '', label: tr("الكل") }, ...(L?.projects || []).map((p) => ({ value: p.id, label: p.name }))] },
+          (L?.plans?.length || 0) > 0 && { key: 'plan', label: tr("الخطة"), value: plan, onChange: setPlan, options: [{ value: '', label: tr("الكل") }, { value: 'none', label: tr("بلا خطط") }, ...(L?.plans || []).map((p) => ({ value: p.id, label: p.name }))] }
+        ]}
+        actions={<ModeToggle value={mode} onChange={setMode} />} />
       {q.isError ? <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} /> : !q.data ? <Loader /> : board && rows.length ? (
         <TaskBoard tasks={rows} showAssignee />
       ) : (
         <Card padded={false}>
-          {rows.length === 0 ? <EmptyState title={search.trim() ? tr("لا نتائج لـ «{0}»", search.trim()) : tr("لا مهام هنا")} />
+          {rows.length === 0 ? <EmptyState icon="tasks" title={search.trim() ? tr("لا نتائج لـ «{0}»", search.trim()) : tr("لا مهام هنا")} />
             : rows.map((t) => <TaskRow key={t.id} t={t} today={L?.today} showAssignee onToggle={toggle} />)}
         </Card>
       )}
@@ -198,19 +189,16 @@ export function TaskBrowsePage() {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <Link to="/tasks/overview" className="text-[13px] font-semibold text-accent-fg no-underline">{tr("نظرة عامة")}</Link>
-        <span className="text-muted" aria-hidden>‹</span>
-        <span className="font-semibold">{q.data ? tr("{0} مهمة", rows.length) : tr("المهام")}</span>
+      <FilterBar id="tsk-browse-search" search={search} onSearch={setSearch} placeholder={SEARCH_HINT} count={q.data && tr("{0} مهمة", rows.length)}
+        actions={<Link to="/tasks/overview" className="text-[13px] font-semibold text-accent-fg no-underline">{tr("نظرة عامة")}</Link>}>
         {chips.map((c) => (
           <button key={c.key} type="button" onClick={() => drop(c.key)} aria-label={tr("إزالة التصفية: {0}", c.label)}
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-chip px-3 text-[13px] font-medium text-fg hover:border-line-strong">
+            className="inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-lg border border-accent/60 bg-accent-soft px-3 text-[13px] font-medium text-accent-fg hover:bg-accent hover:text-on-accent sm:h-[38px]">
             {c.label}<Icon name="x" size={14} />
           </button>
         ))}
-        {chips.length > 0 && <button type="button" onClick={() => setParams({}, { replace: true })} className="cursor-pointer border-0 bg-transparent p-1 text-[13px] text-muted hover:text-fg">{tr("مسح التصفية")}</button>}
-      </div>
-      <div><SearchBox id="tsk-browse-search" value={search} onChange={setSearch} placeholder={SEARCH_HINT} /></div>
+        {chips.length > 1 && <button type="button" onClick={() => setParams({}, { replace: true })} className="min-h-11 cursor-pointer rounded-md px-2 text-[13px] font-medium text-muted hover:text-fg sm:min-h-8">{tr("مسح التصفية")}</button>}
+      </FilterBar>
       <Card padded={false}>
         {q.isError ? <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} /> : !q.data ? <Loader /> : rows.length === 0 ? (
           <EmptyState title={tr("لا مهام هنا")} />

@@ -5,9 +5,11 @@ import { useAction, useApi } from '../../lib/useApi';
 import { dmy, monthLabel } from '../../lib/format';
 import { Badge, Card, CardHeader, DangerZone, EmptyState, ErrorBox, ListRow, Loader } from '../../ui/Display';
 import { Button } from '../../ui/Button';
-import { DataTable, Facts, MonthPicker, Pager, SearchBox, Segmented, useTable } from '../../ui/Controls';
+import { DataTable, Facts, FilterBar, MonthPicker, Pager, Segmented, TableSkeleton, useTable, rowClick } from '../../ui/Controls';
+import { RowActions } from '../../ui/Menu';
+import { useViewState } from '../../lib/viewState';
+import { useCrumb } from '../../lib/useCrumb';
 import { Dialog } from '../../ui/Overlay';
-import { Select } from '../../ui/Field';
 import { Bars, Change, Kpi, PanelTitle } from '../../ui/Dashboard';
 import { Money, kwd } from '../custody/shared';
 import {
@@ -85,7 +87,7 @@ function OverviewPage() {
         <MonthPicker value={d.month} onChange={(m) => setParams({ m }, { replace: true })} />
         <span className="text-[13px] text-muted">{tr("الخطوط: {0} · مع موظفين: {1} · موقوفة: {2}", d.lines.total, d.lines.employees, d.lines.suspended)}</span>
       </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi label={tr("فواتير {0}", monthLabel(d.month))} value={kwd(t.all)} icon="phone" foot={<Change now={t.all} prev={d.previous} invert format={(n) => kwd(n)} />} to={'/lines/bills?m=' + d.month} />
         <Kpi label={tr("لم يُسدد لزين (كل الأشهر)")} value={kwd(d.unpaid.amount)} icon="alert" tone={d.unpaid.count ? 'warn' : 'ok'} foot={tr("عدد الفواتير: {0}", d.unpaid.count)} />
         <Kpi label={tr("بانتظار التحصيل (كل الأشهر)")} value={kwd(d.toRecover.amount)} icon="wallet" tone={d.toRecover.count ? 'warn' : 'ok'} foot={tr("عدد الفواتير: {0}", d.toRecover.count)} />
@@ -134,10 +136,10 @@ export function LinesListPage() {
   const { manager } = useLinRole();
   const nav = useNavigate();
   const q = useApi<LineView[]>('lin.lines');
-  const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<Filter>('');
-  const [status, setStatus] = useState<'' | LineStatus>('');
-  const [payer, setPayer] = useState<'' | Payer>('');
+  const [search, setSearch] = useViewState('lin.list.q', '');
+  const [filter, setFilter] = useViewState<Filter>('lin.list.filter', '');
+  const [status, setStatus] = useViewState<'' | LineStatus>('lin.list.status', '');
+  const [payer, setPayer] = useViewState<'' | Payer>('lin.list.payer', '');
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
   const match = (l: LineView, f: Filter) => f === '' || (f === 'other' ? l.holderType === 'department' || l.holderType === 'other' : l.holderType === f);
@@ -148,32 +150,28 @@ export function LinesListPage() {
       && (!s || [l.number, l.holderName, l.department, l.payerName, l.plan, l.simNo, l.notes].join(' ').toLowerCase().includes(s)));
   }, [q.data, search, status, payer]);
   const rows = useMemo(() => found.filter((l) => match(l, filter)), [found, filter]);
-  const table = useTable(rows, { sort: { key: 'number', dir: 'asc' } });
+  const table = useTable(rows, { name: 'lin.list', sort: { key: 'number', dir: 'asc' } });
   const options = ([['', tr("الكل")], ['employee', tr("مع موظفين")], ['person', tr("خارج الموظفين")], ['other', tr("الإدارة والأقسام")], ['none', tr("بلا مستلم")]] as [Filter, string][])
     .map(([value, label]) => ({ value, label, count: found.filter((l) => match(l, value)).length }));
-  if (!q.data) return loadingOr(q);
+  if (q.isError) return loadingOr(q);
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <SearchBox id="lin-search" value={search} onChange={setSearch} placeholder={tr("بحث بالرقم أو الاسم أو الجهة")} />
-        {manager && <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>{tr("خط جديد")}</Button>}
-        {manager && <Button icon="file" onClick={() => setImporting(true)}>{tr("استيراد ملف الخطوط")}</Button>}
-      </div>
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <Segmented label={tr("التصفية")} value={filter} onChange={setFilter} options={options} />
-        <div className="grid grid-cols-2 gap-2">
-          <Select label={tr("حالة الخط")} value={status} onChange={(e) => setStatus(e.target.value as '' | LineStatus)}
-            options={[{ value: '', label: tr("غير الملغاة") }, { value: 'active', label: tr("فعال") }, { value: 'suspended', label: tr("موقوف") }, { value: 'cancelled', label: tr("ملغى") }]} />
-          <Select label={tr("من يدفع")} value={payer} onChange={(e) => setPayer(e.target.value as '' | Payer)}
-            options={[{ value: '', label: tr("الكل") }, { value: 'company', label: tr("الشركة") }, { value: 'holder', label: tr("صاحب الخط") }, { value: 'party', label: tr("جهة") }]} />
-        </div>
-      </div>
+      <FilterBar id="lin-search" search={search} onSearch={setSearch} placeholder={tr("بحث بالرقم أو الاسم أو الجهة")} count={q.data && tr("{0} خط", rows.length)}
+        lead={<Segmented label={tr("التصفية")} value={filter} onChange={setFilter} options={options} />}
+        filters={[
+          { key: 'status', label: tr("حالة الخط"), value: status, onChange: (v) => setStatus(v as '' | LineStatus), options: [{ value: '', label: tr("غير الملغاة") }, { value: 'active', label: tr("فعال") }, { value: 'suspended', label: tr("موقوف") }, { value: 'cancelled', label: tr("ملغى") }] },
+          { key: 'payer', label: tr("من يدفع"), value: payer, onChange: (v) => setPayer(v as '' | Payer), options: [{ value: '', label: tr("الكل") }, { value: 'company', label: tr("الشركة") }, { value: 'holder', label: tr("صاحب الخط") }, { value: 'party', label: tr("جهة") }] }
+        ]}
+        actions={manager && <>
+          <Button icon="importData" onClick={() => setImporting(true)}>{tr("استيراد ملف الخطوط")}</Button>
+          <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>{tr("خط جديد")}</Button>
+        </>} />
       <Card padded={false}>
-        {rows.length === 0 ? <EmptyState title={q.data.length ? tr("لا نتائج تطابق التصفية") : tr("لا خطوط مسجلة بعد")} /> : (
+        {!q.data ? <TableSkeleton cols={6} /> : rows.length === 0 ? <EmptyState icon="smartphone" title={q.data.length ? tr("لا نتائج تطابق التصفية") : tr("لا خطوط مسجلة بعد")} /> : (
           <DataTable minWidth={760} sort={table.sort} onSort={table.onSort} pager={<Pager {...table.pager} />}
             head={[{ key: 'number', label: tr("الرقم") }, { key: 'holderName', label: tr("مع من") }, { key: 'plan', label: tr("الباقة") }, { key: 'monthlyFee', label: tr("الاشتراك") }, { key: 'payerName', label: tr("من يدفع") }, { key: 'statusLabel', label: tr("الحالة") }]}>
             {table.rows.map((l) => (
-              <tr key={l.id} className="cursor-pointer hover:bg-chip/40" onClick={() => nav('/lines/l/' + l.id)}>
+              <tr key={l.id} className="cursor-pointer hover:bg-chip/40" onClick={rowClick(() => nav('/lines/l/' + l.id))}>
                 <td><Link to={'/lines/l/' + l.id} className="text-fg no-underline hover:underline" onClick={(e) => e.stopPropagation()}><Phone n={l.number} /></Link></td>
                 <td>
                   <span className="font-medium">{holderText(l)}</span>
@@ -204,13 +202,13 @@ export function LinePage() {
   const q = useApi<LineData>('lin.line', { id });
   const [dialog, setDialog] = useState<'' | 'edit' | 'transfer' | 'bill' | 'arrears' | 'remove'>('');
   const [bill, setBill] = useState<BillView | null>(null);
+  useCrumb(q.data?.line.number);
   const remove = useAction('lin.line.remove', { invalidate: LIN_KEYS.filter((k) => k !== 'lin.line'), success: tr("حُذف الخط"), onSuccess: () => nav('/lines/list') });
   if (!q.data) return loadingOr(q);
   const { line, moves, bills, zain, statements } = q.data;
   const close = () => setDialog('');
   return (
     <div className="flex flex-col gap-3">
-      <Link to="/lines/list" className="self-start text-[13px] text-accent-fg no-underline">{tr("كل الخطوط")}</Link>
       <Card className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-[22px]"><Phone n={line.number} /></span>
@@ -271,7 +269,7 @@ export function LinePage() {
                 <td className="text-[13px]">{holderText(b)}</td>
                 <td className="text-[13px]">{payText(b)}</td>
                 <td><StateBadge b={b} />{b.note && <div className="text-[12px] text-muted">{b.note}</div>}</td>
-                <td>{manager && <Button size="sm" variant="ghost" icon="edit" aria-label={tr("تعديل فاتورة {0}", monthLabel(b.month))} onClick={() => setBill(b)} />}</td>
+                <td>{manager && <RowActions label={tr("إجراءات الفاتورة")} main={[{ icon: 'edit', label: tr("تعديل فاتورة {0}", monthLabel(b.month)), onClick: () => setBill(b) }]} />}</td>
               </tr>
             ))}
           </DataTable>

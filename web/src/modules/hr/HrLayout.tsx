@@ -23,7 +23,7 @@ export default function HrLayout() {
   ];
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader eyebrow={tr("الموظفون")} title={tr("الموارد البشرية")} />
+      <PageHeader title={tr("الموارد البشرية")} />
       <TabNav label={tr("أقسام الموارد البشرية")} items={items} />
       <Outlet />
     </div>

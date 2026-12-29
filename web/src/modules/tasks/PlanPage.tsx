@@ -7,9 +7,8 @@ import { useAction, useApi } from '../../lib/useApi';
 import { dmy } from '../../lib/format';
 import { Button } from '../../ui/Button';
 import { Badge, Card, EmptyState, ErrorBox, Loader, PageHeader } from '../../ui/Display';
-import { DataTable, SearchBox, Segmented, useStoredView } from '../../ui/Controls';
+import { DataTable, FilterBar, Segmented, useStoredView } from '../../ui/Controls';
 import { Bars, Kpi } from '../../ui/Dashboard';
-import { Select } from '../../ui/Field';
 import { Dialog, useToast } from '../../ui/Overlay';
 import { cx } from '../../ui/cx';
 import { downloadCsv } from '../attendance/shared';
@@ -17,6 +16,9 @@ import { StatusBadge, TASK_KEYS, TaskDialog } from './shared';
 import { PeopleDialog, PlanDialog, SectionsDialog } from './PlanDialogs';
 import { SaveTemplateDialog } from './PlanImportDialogs';
 import type { PlanDetail, SlotState, TaskStatus, TaskView } from './types';
+import { Menu } from '../../ui/Menu';
+import { useCrumb } from '../../lib/useCrumb';
+import { useViewState } from '../../lib/viewState';
 
 type View = 'table' | 'weeks';
 type Filter = 'all' | 'open' | 'overdue' | 'done';
@@ -36,12 +38,13 @@ export default function PlanPage() {
   const q = useApi<PlanDetail>('tsk.plan.get', { id });
   const nav = useNavigate();
   const [view, setView] = useStoredView<View>('kmk.plan.view', ['table', 'weeks'], 'table');
-  const [person, setPerson] = useState('');
-  const [filter, setFilter] = useState<Filter>('all');
-  const [search, setSearch] = useState('');
+  const [person, setPerson] = useViewState('plan.' + id + '.person', '');
+  const [filter, setFilter] = useViewState<Filter>('plan.' + id + '.filter', 'all');
+  const [search, setSearch] = useViewState('plan.' + id + '.q', '');
   const [dialog, setDialog] = useState<'' | 'task' | 'sections' | 'people' | 'plan' | 'template'>('');
   const [statusOf, setStatusOf] = useState<TaskView | null>(null);
 
+  useCrumb(q.data?.plan.name);
   if (q.isError) return <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />;
   if (!q.data) return <Loader />;
   const data = q.data;
@@ -87,16 +90,17 @@ export default function PlanPage() {
     <div className="flex flex-col gap-4">
       {/* الجدول الأسبوعي عريض: يُطبع بالعرض */}
       {weekly && <style>{'@media print { @page { size: A4 landscape; } }'}</style>}
-      <Link to="/tasks/plans" className="no-print self-start text-[13px] font-semibold text-accent-fg no-underline">{tr("خطط العمل")}</Link>
       <PageHeader title={plan.name} subtitle={subtitle}
         actions={<div className="no-print flex flex-wrap gap-2">
           {can.manage && !plan.archived && <Button variant="primary" icon="plus" onClick={() => setDialog('task')}>{tr("مهمة جديدة")}</Button>}
-          {can.manage && <Button icon="menu" onClick={() => setDialog('sections')}>{tr("المحاور")}</Button>}
-          {can.manage && <Button icon="users" onClick={() => setDialog('people')}>{tr("الأعضاء الخارجيون")}</Button>}
-          {can.manage && <Button icon="edit" onClick={() => setDialog('plan')}>{tr("تعديل الخطة")}</Button>}
-          {can.manage && <Button icon="copy" onClick={() => setDialog('template')}>{tr("حفظ كقالب")}</Button>}
-          <Button variant="ghost" icon="printer" onClick={() => window.print()} disabled={!rows.length}>{tr("طباعة")}</Button>
-          <Button variant="ghost" icon="download" onClick={exportCsv} disabled={!rows.length}>{tr("تصدير Excel")}</Button>
+          {can.manage && <Button icon="list" onClick={() => setDialog('sections')}>{tr("المحاور")}</Button>}
+          <Menu label={tr("إجراءات الخطة")} width={240} items={[
+            can.manage && { label: tr("تعديل الخطة"), icon: 'edit', onClick: () => setDialog('plan') },
+            can.manage && { label: tr("الأعضاء الخارجيون"), icon: 'users', onClick: () => setDialog('people') },
+            can.manage && { label: tr("حفظ كقالب"), icon: 'copy', onClick: () => setDialog('template') },
+            { label: tr("طباعة"), icon: 'printer', divider: true, disabled: !rows.length, onClick: () => window.print() },
+            { label: tr("تصدير Excel"), icon: 'download', disabled: !rows.length, onClick: exportCsv }
+          ]} />
         </div>} />
       {plan.archived && <div className="rounded-lg bg-warn-bg px-3 py-2.5 text-warn">{tr("الخطة مؤرشفة.")}</div>}
       {plan.description && <p className="m-0 whitespace-pre-wrap text-muted">{plan.description}</p>}
@@ -120,14 +124,12 @@ export default function PlanPage() {
         </details>
       )}
 
-      <div className="no-print flex flex-wrap items-end gap-3">
-        <Segmented label={tr("طريقة العرض")} value={view} onChange={setView} options={[{ value: 'table', label: tr("جدول المحاور") }, { value: 'weeks', label: tr("المتابعة الأسبوعية") }]} />
-        <Select label={tr("الحالة")} className="w-36" value={filter} onChange={(e) => setFilter(e.target.value as Filter)}
-          options={[{ value: 'all', label: tr("الكل") }, { value: 'open', label: tr("غير المنجزة") }, { value: 'overdue', label: tr("متأخرة") }, { value: 'done', label: tr("المنجزة") }]} />
-        <Select label={tr("الشخص")} className="w-44" value={person} onChange={(e) => setPerson(e.target.value)}
-          options={[{ value: '', label: tr("الكل") }, ...data.people.map((p) => ({ value: p.id, label: p.name }))]} />
-        <SearchBox id="plan-search" value={search} onChange={setSearch} placeholder={tr("بحث في الخطة")} />
-      </div>
+      <FilterBar id="plan-search" search={search} onSearch={setSearch} placeholder={tr("بحث في الخطة")} count={tr("{0} مهمة", rows.length)}
+        lead={<Segmented label={tr("طريقة العرض")} value={view} onChange={setView} options={[{ value: 'table', label: tr("جدول المحاور") }, { value: 'weeks', label: tr("المتابعة الأسبوعية") }]} />}
+        filters={[
+          { key: 'state', label: tr("الحالة"), value: filter, idle: 'all', onChange: (v) => setFilter(v as Filter), options: [{ value: 'all', label: tr("الكل") }, { value: 'open', label: tr("غير المنجزة") }, { value: 'overdue', label: tr("متأخرة") }, { value: 'done', label: tr("المنجزة") }] },
+          { key: 'person', label: tr("الشخص"), value: person, onChange: setPerson, options: [{ value: '', label: tr("الكل") }, ...data.people.map((p) => ({ value: p.id, label: p.name }))] }
+        ]} />
 
       {view === 'weeks' && !weeks.length && <Card><EmptyState title={tr("حدّد تاريخي الخطة")} body={tr("المتابعة الأسبوعية تحتاج «من تاريخ» و«إلى تاريخ» من «تعديل الخطة».")} /></Card>}
       {!(view === 'weeks' && !weeks.length) && (
@@ -138,7 +140,7 @@ export default function PlanPage() {
           ) : weekly ? (
             <WeekTable data={data} groups={groups} serial={serial} />
           ) : (
-            <DataTable minWidth={760} head={[SERIAL, tr("المهمة"), tr("المنفّذون"), tr("المسؤول"), tr("الموعد"), tr("الحالة")]}>
+            <DataTable minWidth={760} title={1} head={[SERIAL, tr("المهمة"), tr("المنفّذون"), tr("المسؤول"), tr("الموعد"), tr("الحالة")]}>
               {groups.map((g) => (
                 <Fragment key={g.id || 'none'}>
                   <tr className="bg-chip">
@@ -146,7 +148,7 @@ export default function PlanPage() {
                   </tr>
                   {g.rows.map((t) => (
                     <tr key={t.id} className="align-top">
-                      <td className="num text-muted">{serial.get(t.id)}</td>
+                      <td data-skip className="num text-muted">{serial.get(t.id)}</td>
                       <td className="min-w-[220px]">
                         <Link to={'/tasks/' + t.id} className={cx('font-medium text-fg no-underline hover:underline', t.status === 'done' && 'text-muted')}>{t.title}</Link>
                         {t.description && <div className="whitespace-pre-wrap text-[12px] text-muted">{t.description}</div>}
@@ -229,7 +231,7 @@ function WeekTable({ data, groups, serial }: { data: PlanDetail; groups: { id: s
       head={[SERIAL, tr("المحور"), tr("المهمة"), tr("المنفّذون"), ...data.weeks.map((w) => ({ key: w.key, label: <span className="num">{dayMonth(w.from)} – {dayMonth(w.to)}</span> }))]}>
       {groups.flatMap((g) => g.rows).map((t) => (
         <tr key={t.id}>
-          <td className="num text-muted">{serial.get(t.id)}</td>
+          <td data-skip className="num text-muted">{serial.get(t.id)}</td>
           <td>{t.sectionName || '—'}</td>
           <td className="min-w-[180px]"><Link to={'/tasks/' + t.id} className="font-medium text-fg no-underline hover:underline">{t.title}</Link></td>
           <td>{performersText(t) || '—'}</td>

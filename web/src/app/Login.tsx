@@ -53,7 +53,7 @@ export default function LoginPage() {
       <div className="flex flex-[999_1_520px] items-start lg:items-center justify-center px-6 py-8 lg:py-12">
         <div className="w-full max-w-[420px]">
           <div className="-mt-2 mb-2 flex justify-end lg:-mt-6"><LangToggle /></div>
-          {status.isPending ? <Loader /> :
+          {status.isPending ? <Loader label={tr("جارٍ فتح البوابة")} /> :
             status.isError ? <ErrorBox message={(status.error as Error).message} onRetry={() => status.refetch()} /> :
               status.data.needsSetup ? <SetupForm onDone={() => status.refetch()} /> : <LoginForm />}
           <div className="mt-8 flex flex-col gap-1 text-[13px] text-muted">

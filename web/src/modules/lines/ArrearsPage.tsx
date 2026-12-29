@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
+import { useViewState } from '../../lib/viewState';
 import { Link } from 'react-router-dom';
 import { tr } from '../../lib/i18n';
 import { useApi } from '../../lib/useApi';
 import { monthLabel } from '../../lib/format';
 import { Badge, Card, EmptyState, ErrorBox, Loader } from '../../ui/Display';
 import { Button } from '../../ui/Button';
-import { DataTable, Pager, SearchBox, Segmented, useTable } from '../../ui/Controls';
+import { DataTable, FilterBar, Pager, Segmented, useTable } from '../../ui/Controls';
+import { RowActions } from '../../ui/Menu';
 import { MiniStats } from '../../ui/Dashboard';
 import { Money, kwd } from '../custody/shared';
 import { downloadCsv } from '../attendance/shared';
@@ -20,16 +22,16 @@ const inView = (r: ArrearsRow, v: View) => (v === 'late' ? r.arrears > 0 : v ===
 export default function ArrearsPage() {
   const { manager } = useLinRole();
   const q = useApi<ArrearsData>('lin.arrears', {});
-  const [view, setView] = useState<View>('late');
-  const [search, setSearch] = useState('');
+  const [view, setView] = useViewState<View>('lin.arrears.view', 'late');
+  const [search, setSearch] = useViewState('lin.arrears.q', '');
   const [edit, setEdit] = useState<{ lineId?: string; month?: string } | null>(null);
   const d = q.data;
   const s = search.trim();
   const hit = (x: { number: string; holderName: string }) => !s || x.number.includes(s) || x.holderName.includes(s);
   const rows = useMemo(() => (d ? d.rows.filter((r) => inView(r, view) && hit(r)) : []), [d, view, s]); // eslint-disable-line react-hooks/exhaustive-deps
   const pays = useMemo(() => (d ? d.payments.filter(hit) : []), [d, s]); // eslint-disable-line react-hooks/exhaustive-deps
-  const rowsT = useTable(rows);
-  const paysT = useTable(pays);
+  const rowsT = useTable(rows, { name: 'lin.arrears' });
+  const paysT = useTable(pays, { name: 'lin.pays' });
 
   if (q.isLoading) return <Loader />;
   if (q.isError || !d) return <ErrorBox message={(q.error as Error)?.message} onRetry={() => q.refetch()} />;
@@ -47,13 +49,7 @@ export default function ArrearsPage() {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="m-0 text-[13px] text-muted">{d.month ? tr("حتى فواتير {0}", monthLabel(d.month)) : tr("لا فواتير بعد")}</p>
-        <span className="flex flex-wrap gap-2">
-          <Button icon="download" onClick={exportCsv} disabled={view === 'paid' ? !pays.length : !rows.length}>{tr("تصدير CSV (Excel)")}</Button>
-          {manager && <Button variant="primary" icon="plus" onClick={() => setEdit({})}>{tr("إدخال يدوي")}</Button>}
-        </span>
-      </div>
+      <p className="m-0 text-[13px] text-muted">{d.month ? tr("حتى فواتير {0}", monthLabel(d.month)) : tr("لا فواتير بعد")}</p>
 
       <MiniStats items={[
         { label: tr("متأخرات زين"), value: kwd(d.totals.arrears, false), sub: tr("عدد الخطوط: {0}", d.totals.count) },
@@ -62,20 +58,22 @@ export default function ArrearsPage() {
       ]} />
       {d.totals.credit > 0 && <p className="m-0 text-[13px] text-muted">{tr("رصيد للشركة عند زين على بعض الخطوط: {0}", kwd(d.totals.credit))}</p>}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <SearchBox id="lin-arrears-search" value={search} onChange={setSearch} placeholder={tr("بحث بالرقم أو الاسم أو الجهة")} />
-      </div>
-      <Segmented label={tr("العرض")} value={view} onChange={setView} options={[
-        { value: 'late' as View, label: tr("عليها متأخرات"), count: count('late') },
-        { value: 'credit' as View, label: tr("لها رصيد"), count: count('credit') },
-        { value: 'all' as View, label: tr("الكل"), count: count('all') },
-        { value: 'paid' as View, label: tr("المدفوع"), count: count('paid') }
-      ]} />
+      <FilterBar id="lin-arrears-search" search={search} onSearch={setSearch} placeholder={tr("بحث بالرقم أو الاسم أو الجهة")}
+        lead={<Segmented label={tr("العرض")} value={view} onChange={setView} options={[
+          { value: 'late' as View, label: tr("عليها متأخرات"), count: count('late') },
+          { value: 'credit' as View, label: tr("لها رصيد"), count: count('credit') },
+          { value: 'all' as View, label: tr("الكل"), count: count('all') },
+          { value: 'paid' as View, label: tr("المدفوع"), count: count('paid') }
+        ]} />}
+        actions={<>
+          <Button icon="download" onClick={exportCsv} disabled={view === 'paid' ? !pays.length : !rows.length}>{tr("تصدير CSV (Excel)")}</Button>
+          {manager && <Button variant="primary" icon="plus" onClick={() => setEdit({})}>{tr("إدخال يدوي")}</Button>}
+        </>} />
 
       <Card padded={false}>
         {view === 'paid' ? (
           pays.length === 0 ? <EmptyState title={tr("لا مدفوعات مسجلة")} body={tr("تظهر هنا مبالغ عمود المدفوع في فاتورة زين، وما يُدخل يدوياً.")} /> : (
-            <DataTable minWidth={560} head={[tr("الشهر"), tr("الرقم"), tr("صاحبها"), tr("المدفوع"), '']}
+            <DataTable title={1} minWidth={560} head={[tr("الشهر"), tr("الرقم"), tr("صاحبها"), tr("المدفوع"), '']}
               pager={<Pager {...paysT.pager} />}>
               {paysT.rows.map((p) => (
                 <tr key={p.lineId + p.month}>
@@ -106,7 +104,7 @@ export default function ArrearsPage() {
                 </td>
                 <td><Money fils={r.current} /></td>
                 <td><Money fils={r.due} strong /></td>
-                <td>{manager && <Button size="sm" variant="ghost" icon="edit" aria-label={tr("تعديل متأخرات {0}", r.number)} onClick={() => setEdit({ lineId: r.lineId, month: r.stated || d.month })} />}</td>
+                <td>{manager && <RowActions label={tr("إجراءات الخط")} main={[{ icon: 'edit', label: tr("تعديل متأخرات {0}", r.number), onClick: () => setEdit({ lineId: r.lineId, month: r.stated || d.month }) }]} />}</td>
               </tr>
             ))}
           </DataTable>

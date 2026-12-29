@@ -46,7 +46,7 @@ export default function SettingsPage() {
         {q.data.branches.length === 0 ? <EmptyState title={tr("لا فروع بعد")} body={tr("أضف الفروع من الموارد البشرية ← الهيكل.")} /> : q.data.branches.map((b) => (
           <div key={b.id} className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3.5">
             <Icon name="pin" className="text-muted" />
-            <span className="flex min-w-0 flex-1 flex-col">
+            <span className="flex min-w-0 flex-[1_1_170px] flex-col">
               <span className="font-semibold">{b.name}</span>
               <span className="text-[13px] text-muted num ltr text-right">{b.lat ? tr("{0}, {1} · {2} م", b.lat, b.lng, b.geoRadius) : tr("لم يُحدد الموقع")}</span>
             </span>
@@ -80,7 +80,7 @@ function DevicesCard() {
       {rows.length === 0 ? <EmptyState title={tr("لا موظفين")} body={tr("أضف الموظفين من الموارد البشرية.")} /> : rows.map((r) => (
         <div key={r.employeeId} className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3.5">
           <Icon name="fingerprint" className={r.device ? 'text-ok' : 'text-muted'} />
-          <span className="flex min-w-0 flex-1 flex-col">
+          <span className="flex min-w-0 flex-[1_1_170px] flex-col">
             <span className="font-semibold">{r.name}</span>
             <span className="text-[13px] text-muted">
               {r.device

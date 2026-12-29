@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, onApiEvent, session, tryResume } from '../lib/api';
 import type { Roles, SessionResult, User } from '../lib/types';
+import { clearViewState } from '../lib/viewState';
 
 interface AuthState {
   status: 'loading' | 'out' | 'in';
@@ -42,6 +43,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try { await api('auth.logout'); } catch { /* الجلسة قد تكون منتهية أصلاً */ }
     session.clear(true);
     cacheUser(null);
+    clearViewState();
     qc.clear();
     setState({ status: 'out', user: null, roles: {} });
   }, [qc]);
@@ -51,7 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => onApiEvent((e) => {
-    if (e === 'logout') { cacheUser(null); qc.clear(); setState({ status: 'out', user: null, roles: {} }); }
+    if (e === 'logout') { cacheUser(null); clearViewState(); qc.clear(); setState({ status: 'out', user: null, roles: {} }); }
     if (e === 'update') setUpdateRequired(true);
   }), [qc]);
 

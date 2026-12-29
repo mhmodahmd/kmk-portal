@@ -2,10 +2,9 @@ import { useState } from 'react';
 import { tr } from '../../lib/i18n';
 import { useAction, useApi } from '../../lib/useApi';
 import { Button, IconAction } from '../../ui/Button';
-import { Checkbox, Select, TextInput, Textarea } from '../../ui/Field';
+import { Checkbox, ChipPicker, Select, TextInput, Textarea } from '../../ui/Field';
 import { Dialog } from '../../ui/Overlay';
 import { Loader } from '../../ui/Display';
-import { cx } from '../../ui/cx';
 import { TASK_KEYS } from './shared';
 import type { PlanDetail, PlanExternal, PlanHead, PlanLookups } from './types';
 
@@ -49,19 +48,7 @@ export function PlanDialog({ plan, canRemove, onClose, onSaved, onRemoved }: { p
             <TextInput label={tr("من تاريخ")} type="date" ltr value={f.startDate} onChange={(e) => set('startDate', e.target.value)} />
             <TextInput label={tr("إلى تاريخ")} type="date" ltr value={f.endDate} onChange={(e) => set('endDate', e.target.value)} hint={tr("التاريخان يفتحان المتابعة الأسبوعية")} />
           </div>
-          <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-            <legend className="mb-1.5 text-[13px] font-medium">{tr("أعضاء الخطة من مستخدمي النظام")}</legend>
-            <div className="flex flex-wrap gap-1.5">
-              {L.users.filter((u) => u.id !== managerId).map((u) => {
-                const on = f.memberIds.includes(u.id);
-                return (
-                  <button key={u.id} type="button" aria-pressed={on} onClick={() => set('memberIds', on ? f.memberIds.filter((x) => x !== u.id) : [...f.memberIds, u.id])}
-                    className={cx('h-8 rounded-full px-3 text-[13px] cursor-pointer', on ? 'bg-fg text-bg' : 'border border-line bg-surface')}>{u.name}</button>
-                );
-              })}
-            </div>
-            <span className="text-[12px] text-muted">{tr("يرى الأعضاء الخطة وكل مهامها.")}</span>
-          </fieldset>
+          <ChipPicker label={tr("أعضاء الخطة من مستخدمي النظام")} hint={tr("يرى الأعضاء الخطة وكل مهامها.")} options={L.users.filter((u) => u.id !== managerId)} value={f.memberIds} onChange={(v) => set('memberIds', v)} />
           <Textarea label={tr("الوصف (اختياري)")} maxLength={2000} value={f.description} onChange={(e) => set('description', e.target.value)} className="[&_textarea]:min-h-[64px]" />
           <Checkbox label={tr("اعتماد الإنجاز")} description={tr("عند تفعيله: المهمة المنجزة تنتظر مراجعة مدير الخطة.")} checked={f.review} onChange={(v) => set('review', v)} />
           {plan && <Checkbox label={tr("مؤرشفة")} description={tr("تبقى للاطلاع ولا تُضاف إليها مهام.")} checked={f.archived} onChange={(v) => set('archived', v)} />}

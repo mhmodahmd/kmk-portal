@@ -3,8 +3,9 @@ import { useMemo, useState } from 'react';
 import type { Board, BoardStatus } from '../../lib/types';
 import { formatTime, hm, kwDate } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { Avatar, Badge, Card, EmptyState, ErrorBox, Loader } from '../../ui/Display';
-import { DataTable, SearchBox, Segmented } from '../../ui/Controls';
+import { Avatar, Badge, Card, EmptyState, ErrorBox } from '../../ui/Display';
+import { DataTable, FilterBar, Segmented, TableSkeleton } from '../../ui/Controls';
+import { useViewState } from '../../lib/viewState';
 import { TextInput } from '../../ui/Field';
 import { BOARD_LABEL, BOARD_TONE, MapLink } from './shared';
 
@@ -12,8 +13,8 @@ type Filter = 'all' | BoardStatus | 'late';
 
 export default function BoardPage() {
   const [date, setDate] = useState(kwDate());
-  const [filter, setFilter] = useState<Filter>('all');
-  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useViewState<Filter>('att.board.filter', 'all');
+  const [search, setSearch] = useViewState('att.board.q', '');
   const q = useApi<Board>('att.board', { date }, { refetchInterval: date === kwDate() ? 60_000 : false, refetchIntervalInBackground: false, placeholderData: (p) => p });
   const b = q.data;
   const rows = useMemo(() => (b?.rows || []).filter((r) =>
@@ -33,13 +34,13 @@ export default function BoardPage() {
           {b && <span className="font-semibold">{b.dayName}{b.isToday ? tr(" · الآن") : ''}</span>}
           {b && <span className="text-[13px] text-muted">{b.scope === 'team' ? tr("فريقك فقط") : tr("كل الموظفين")}</span>}
         </div>
-        <SearchBox id="board-search" value={search} onChange={setSearch} placeholder={tr("ابحث بالاسم")} />
       </div>
       {q.isError && <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />}
-      {!b ? <Loader /> : (
+      {!b ? <Card padded={false}><TableSkeleton cols={5} /></Card> : (
         <>
-          <Segmented label={tr("تصفية حسب الحالة")} value={filter} onChange={setFilter} options={options} />
-          <Card padded={false} className="overflow-hidden">
+          <FilterBar id="board-search" search={search} onSearch={setSearch} placeholder={tr("ابحث بالاسم")} count={tr("{0} موظف", rows.length)}
+            lead={<Segmented label={tr("تصفية حسب الحالة")} value={filter} onChange={setFilter} options={options} />} />
+          <Card padded={false}>
             {rows.length === 0 ? <EmptyState title={tr("لا أحد في هذه الحالة")} /> : (
               <DataTable head={[tr("الموظف"), tr("الحالة"), tr("أول حضور"), tr("آخر انصراف"), tr("الساعات"), tr("الموقع")]} minWidth={760}>
                 {rows.map((r) => (

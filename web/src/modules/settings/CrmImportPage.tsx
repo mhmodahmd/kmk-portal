@@ -80,7 +80,7 @@ export default function CrmImportPage() {
   const active = (users.data?.users || []).filter((u) => u.active);
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader eyebrow={tr("النظام")} title={tr("نقل بيانات العملاء")} subtitle={tr("من ملف «تصدير كامل (JSON)» في نظام العملاء السابق (الإعدادات ← النسخ الاحتياطي والاستيراد). النظام السابق لا يُعدَّل، وإعادة النقل لا تكرر شيئاً.")} />
+      <PageHeader title={tr("نقل بيانات العملاء")} subtitle={tr("من ملف «تصدير كامل (JSON)» في نظام العملاء السابق (الإعدادات ← النسخ الاحتياطي والاستيراد). النظام السابق لا يُعدَّل، وإعادة النقل لا تكرر شيئاً.")} />
       <Card className="flex flex-col gap-3">
         <CardHeader title={tr("1. اختر ملف التصدير")} />
         <label className="inline-flex w-fit cursor-pointer items-center gap-2 rounded-lg border border-line bg-surface px-4 py-2.5 font-medium hover:border-line-strong">

@@ -6,7 +6,7 @@ import Shell from './Shell';
 import LoginPage from './Login';
 import ForcedChangePassword from './ChangePassword';
 import HomePage from '../modules/home/HomePage';
-import { Card, EmptyState, Loader } from '../ui/Display';
+import { Card, EmptyState, Loader, PageSkeleton } from '../ui/Display';
 import { FileViewerProvider } from '../ui/FileViewer';
 
 // كل وحدة تُحمَّل عند فتحها فقط
@@ -127,10 +127,10 @@ export default function App() {
   const { status, user, roles, updateRequired } = useAuth();
   // صفحة توقيع المدير تُفتح بلا حساب: #/sign/<الرمز>
   const sign = /^#\/sign\/([0-9a-f]{64})$/.exec(location.hash);
-  if (sign) return <FileViewerProvider><Suspense fallback={<Loader />}><SignPage token={sign[1]} /></Suspense></FileViewerProvider>;
+  if (sign) return <FileViewerProvider><Suspense fallback={<PageSkeleton />}><SignPage token={sign[1]} /></Suspense></FileViewerProvider>;
   // صفحة إيقاف رسائل المشتركين من رابط البريد، بلا حساب: #/unsub/<الرمز>
   const unsub = /^#\/unsub\/([0-9a-f]{32})$/.exec(location.hash);
-  if (unsub) return <Suspense fallback={<Loader />}><UnsubPage token={unsub[1]} /></Suspense>;
+  if (unsub) return <Suspense fallback={<PageSkeleton />}><UnsubPage token={unsub[1]} /></Suspense>;
   if (status === 'loading') return <div className="min-h-screen bg-bg"><Loader label={tr("جارٍ فتح البوابة")} /></div>;
   if (status === 'out') return <LoginPage />;
   if (user?.mustChangePassword) return <ForcedChangePassword />;
@@ -157,7 +157,7 @@ export default function App() {
     <HashRouter>
       {updateRequired && <UpdateBanner />}
       <FileViewerProvider><Shell>
-        <Suspense fallback={<Loader />}>
+        <Suspense fallback={<PageSkeleton />}>
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/inbox" element={<InboxPage />} />

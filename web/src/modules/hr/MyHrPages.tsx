@@ -7,6 +7,7 @@ import { Avatar, Badge, Card, CardHeader, EmptyState, ErrorBox, Loader } from '.
 import { Facts } from '../../ui/Controls';
 import { Button } from '../../ui/Button';
 import { BalanceCards, LeaveDialog, LeaveRow, OtDialog, OtRow, useHrMe } from './shared';
+import { useAutoOpen } from '../../lib/useAutoOpen';
 
 function NoFile() {
   return <Card><EmptyState title={tr("لا يوجد ملف وظيفي مرتبط بحسابك")} body={tr("تُنشئ الموارد البشرية ملفك الوظيفي وتربطه بحسابك، ثم تظهر هنا بياناتك وإجازاتك.")} /></Card>;
@@ -52,8 +53,8 @@ export function MyProfilePage() {
         </Card>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <Link to="/hr/leave" className="rounded-xl border border-line bg-surface px-4 py-3.5 font-medium text-fg no-underline hover:border-line-strong">{tr("طلب إجازة")}</Link>
-        <Link to="/hr/overtime" className="rounded-xl border border-line bg-surface px-4 py-3.5 font-medium text-fg no-underline hover:border-line-strong">{tr("طلب عمل إضافي")}</Link>
+        <Link to="/hr/leave?new=1" className="rounded-xl border border-line bg-surface px-4 py-3.5 font-medium text-fg no-underline hover:border-line-strong">{tr("طلب إجازة")}</Link>
+        <Link to="/hr/overtime?new=1" className="rounded-xl border border-line bg-surface px-4 py-3.5 font-medium text-fg no-underline hover:border-line-strong">{tr("طلب عمل إضافي")}</Link>
       </div>
     </div>
   );
@@ -63,6 +64,7 @@ export function MyProfilePage() {
 export function MyLeavePage() {
   const q = useHrMe();
   const [open, setOpen] = useState(false);
+  useAutoOpen(() => setOpen(true));
   const cancel = useAction('hr.leave.cancel', { invalidate: ['hr.me'], success: tr("أُلغي الطلب") });
   if (q.isError) return <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />;
   if (!q.data) return <Loader />;
@@ -72,7 +74,7 @@ export function MyLeavePage() {
       <BalanceCards balances={q.data.balances} />
       <Card padded={false}>
         <CardHeader title={tr("طلباتي {0}", q.data.year)} action={<Button size="sm" variant="primary" icon="plus" onClick={() => setOpen(true)}>{tr("طلب إجازة")}</Button>} />
-        {!q.data.leaves.length ? <EmptyState title={tr("لا طلبات إجازة بعد")} /> : q.data.leaves.map((l) => (
+        {!q.data.leaves.length ? <EmptyState icon="leave" title={tr("لا طلبات إجازة بعد")} body={tr("طلباتك ومراحل اعتمادها تظهر هنا.")} /> : q.data.leaves.map((l) => (
           <LeaveRow key={l.id} l={l} actions={(l.status === 'pending_manager' || l.status === 'pending_hr' || l.status === 'in_chain' || l.status === 'returned') && (
             <Button size="sm" variant="ghost" loading={cancel.isPending} onClick={() => cancel.mutate({ id: l.id })}>{tr("إلغاء الطلب")}</Button>
           )} />
@@ -87,6 +89,7 @@ export function MyLeavePage() {
 export function MyOvertimePage() {
   const q = useHrMe();
   const [open, setOpen] = useState(false);
+  useAutoOpen(() => setOpen(true));
   const cancel = useAction('hr.ot.cancel', { invalidate: ['hr.me'], success: tr("أُلغي الطلب") });
   if (q.isError) return <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />;
   if (!q.data) return <Loader />;

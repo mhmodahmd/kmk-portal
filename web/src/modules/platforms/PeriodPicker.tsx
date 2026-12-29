@@ -90,7 +90,7 @@ function PeriodDialog({ initial, withData, onClose, onApply }: { initial: string
         <div className="flex flex-wrap gap-1.5" role="group" aria-label={tr("السنة")}>
           {years.map((y) => (
             <button key={y} type="button" aria-pressed={y === year} onClick={() => setYear(y)}
-              className={'num h-9 cursor-pointer rounded-full border px-3.5 text-[14px] font-semibold ' + (y === year ? 'border-fg bg-fg text-bg' : 'border-line bg-surface text-fg hover:border-line-strong')}>{y}</button>
+              className={'num h-11 cursor-pointer rounded-lg border px-3.5 sm:h-9 text-[14px] font-semibold ' + (y === year ? 'border-accent bg-accent-soft text-accent-fg' : 'border-line bg-surface text-fg hover:border-line-strong')}>{y}</button>
           ))}
         </div>
         <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg bg-chip px-3 font-semibold">

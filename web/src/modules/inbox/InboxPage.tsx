@@ -1,27 +1,29 @@
 import { tr } from '../../lib/i18n';
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../../lib/api';
 import type { InboxItem, Review } from '../../lib/types';
 import { relativeTime } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { Avatar, Badge, Card, EmptyState, ErrorBox, Loader, Skeleton } from '../../ui/Display';
+import { Avatar, Badge, Card, EmptyState, ErrorBox, Loader, PageHeader, Skeleton } from '../../ui/Display';
+import { Segmented } from '../../ui/Controls';
 import { Icon } from '../../ui/Icon';
+import { useMedia } from '../../lib/useMedia';
+import { useViewState } from '../../lib/viewState';
 import { cx } from '../../ui/cx';
 import { ReviewPanel } from './ReviewPanel';
 
 /** القائمة والطلب جنباً إلى جنب من هذا العرض، وتحته كل منهما صفحة */
 const WIDE = '(min-width: 1280px)';
-const useWide = () => useSyncExternalStore((cb) => { const m = window.matchMedia(WIDE); m.addEventListener('change', cb); return () => m.removeEventListener('change', cb); }, () => window.matchMedia(WIDE).matches);
 
 /** صندوق الموافقات (/inbox) وصفحة القرار (/inbox/:kind/:id) */
 export default function InboxPage() {
   const { kind = '', id = '' } = useParams();
-  const wide = useWide();
+  const wide = useMedia(WIDE);
   const nav = useNavigate();
   const q = useQuery({ queryKey: ['inbox.list'], queryFn: () => api<InboxItem[]>('inbox.list'), staleTime: 15_000 });
-  const [filter, setFilter] = useState('all');
+  const [filter, setFilter] = useViewState('inbox.filter', 'all');
   const items = q.data || [];
   const modules = useMemo(() => {
     const m = new Map<string, number>();
@@ -44,27 +46,18 @@ export default function InboxPage() {
   }
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-1">
-        <h1 className="m-0 text-[22px] font-bold sm:text-[24px]">{tr("صندوق الموافقات")}</h1>
-        <span className="text-muted">{tr("كل ما ينتظر قرارك من كل الوحدات في مكان واحد")}</span>
-      </div>
+      <PageHeader title={tr("صندوق الموافقات")} subtitle={tr("كل ما ينتظر قرارك من كل الوحدات في مكان واحد")} />
       {q.isError && <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />}
 
       {items.length > 0 && modules.length > 1 && (
-        <div role="tablist" aria-label={tr("تصفية حسب النوع")} className="flex flex-wrap gap-2">
-          {[['all', tr("الكل"), items.length] as const, ...modules.map(([k, n]) => [k, k, n] as const)].map(([key, label, count]) => (
-            <button key={key} type="button" role="tab" aria-selected={live === key} onClick={() => { setFilter(key); if (opened) done(); }}
-              className={cx('inline-flex h-11 items-center gap-2 rounded-full px-3.5 font-medium cursor-pointer sm:h-9', live === key ? 'bg-fg text-bg' : 'border border-line bg-surface')}>
-              {label}<span className={cx('rounded-full px-1.5 text-[12px] font-semibold', live === key ? 'bg-bg text-fg' : 'bg-chip text-muted')}>{count}</span>
-            </button>
-          ))}
-        </div>
+        <Segmented label={tr("تصفية حسب النوع")} value={live} onChange={(v) => { setFilter(v); if (opened) done(); }}
+          options={[{ value: 'all', label: tr("الكل"), count: items.length }, ...modules.map(([k, n]) => ({ value: k, label: k, count: n }))]} />
       )}
 
       {q.isPending ? (
         <Card className="flex flex-col gap-4">{[0, 1, 2].map((i) => <div key={i} className="flex items-center gap-3"><Skeleton className="h-9 w-9 rounded-full" /><Skeleton className="h-4 flex-1" /></div>)}</Card>
       ) : items.length === 0 && !opened ? (
-        !q.isError && <Card><EmptyState title={tr("لا شيء ينتظر قرارك")} body={tr("تصل هنا طلبات الإجازات والعمل الإضافي وتصحيح البصمة والعهد والسندات والمستندات ومراجعة المهام.")} /></Card>
+        !q.isError && <Card><EmptyState icon="circleCheck" title={tr("لا شيء ينتظر قرارك")} body={tr("تصل هنا طلبات الإجازات والعمل الإضافي وتصحيح البصمة والعهد والسندات والمستندات ومراجعة المهام.")} /></Card>
       ) : (
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(280px,340px)_minmax(0,1fr)]">
           <Card padded={false} className="min-w-0 overflow-hidden xl:sticky xl:top-20">

@@ -1,13 +1,15 @@
 import { useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { tr } from '../../lib/i18n';
 import { api } from '../../lib/api';
 import { errorText, useAction, useApi } from '../../lib/useApi';
 import { dateText, formatDateTime, monthLabel } from '../../lib/format';
 import { readTable } from '../../lib/xlsx';
-import { Badge, Card, CardHeader, EmptyState, ErrorBox, Loader } from '../../ui/Display';
+import { Badge, Card, CardHeader, EmptyState, ErrorBox } from '../../ui/Display';
 import { Button } from '../../ui/Button';
-import { DataTable, Pager, useTable } from '../../ui/Controls';
+import { DataTable, Pager, TableSkeleton, useTable, rowClick } from '../../ui/Controls';
+import { Menu } from '../../ui/Menu';
+import { useCrumb } from '../../lib/useCrumb';
 import { Select } from '../../ui/Field';
 import { Dialog } from '../../ui/Overlay';
 import { ReasonDialog } from '../../ui/Decide';
@@ -36,15 +38,15 @@ export function SalesMonthsPage() {
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="m-0 max-w-2xl text-[13px] text-muted">{tr("ارفع ملف المدفوعات من بوابة الدفع كما هو. تُحسب العمليات المقبوضة فقط، ويُتجاهل المكرر، وتُستبعد الباقة التجريبية. لا يُحفظ اسم المشتري ولا جواله ولا بريده.")}</p>
-        {L?.isAccountant && salesPlatforms.length > 0 && <Button variant="primary" icon="download" onClick={() => setImporting(true)}>{tr("استيراد ملف البوابة")}</Button>}
+        {L?.isAccountant && salesPlatforms.length > 0 && <Button variant="primary" icon="importData" onClick={() => setImporting(true)}>{tr("استيراد ملف البوابة")}</Button>}
       </div>
       <Card padded={false}>
-        {q.isError ? <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} /> : !q.data ? <Loader /> : q.data.length === 0 ? (
+        {q.isError ? <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} /> : !q.data ? <TableSkeleton cols={7} /> : q.data.length === 0 ? (
           <EmptyState title={tr("لا مبيعات مستوردة بعد")} body={tr("ابدأ باستيراد ملف شهر من بوابة الدفع.")} />
         ) : (
           <DataTable minWidth={860} head={[tr("الشهر"), tr("المنصة"), tr("العمليات"), tr("الإجمالي"), tr("العمولة"), tr("الصافي"), tr("الحالة"), tr("آخر استيراد"), '']}>
             {q.data.map((r) => (
-              <tr key={r.platformId + r.month} className="cursor-pointer hover:bg-chip/40" onClick={() => nav(pltLink('/platforms/sales/' + r.month, keyOf(r)))}>
+              <tr key={r.platformId + r.month} className="cursor-pointer hover:bg-chip/40" onClick={rowClick(() => nav(pltLink('/platforms/sales/' + r.month, keyOf(r))))}>
                 <td className="whitespace-nowrap font-semibold">{monthLabel(r.month)}</td>
                 <td className="text-[13px]">{r.platformName}</td>
                 <td className="num">{r.count}</td>
@@ -58,8 +60,10 @@ export function SalesMonthsPage() {
                 <td onClick={(e) => e.stopPropagation()}>
                   <span className="flex flex-wrap justify-end gap-1">
                     {L?.isManager && r.status === 'draft' && r.count > 0 && <Button size="sm" variant="secondary" icon="check" loading={approve.isPending && approve.variables?.month === r.month} onClick={() => approve.mutate({ platform: keyOf(r), month: r.month })}>{tr("اعتماد")}</Button>}
-                    {L?.isManager && r.status === 'approved' && <Button size="sm" variant="ghost" icon="lock" onClick={() => setReopen(r)}>{tr("إعادة فتح")}</Button>}
-                    {L?.isAccountant && r.status === 'draft' && r.count > 0 && <Button size="sm" variant="ghost" icon="trash" onClick={() => setClearing(r)}>{tr("تفريغ")}</Button>}
+                    <Menu label={tr("إجراءات {0}", monthLabel(r.month))} items={[
+                      L?.isManager && r.status === 'approved' && { label: tr("إعادة فتح الشهر"), icon: 'undo', onClick: () => setReopen(r) },
+                      L?.isAccountant && r.status === 'draft' && r.count > 0 && { label: tr("تفريغ الشهر"), icon: 'trash', danger: true, onClick: () => setClearing(r) }
+                    ]} />
                   </span>
                 </td>
               </tr>
@@ -184,13 +188,14 @@ const FILTERS: [string, string][] = [['pkg', 'packageId'], ['kind', 'kind'], ['m
 export function SalesMonthPage() {
   const { month = '' } = useParams();
   const [params, setParams] = useSearchParams();
+  useCrumb(periodLabel(month));
   const [platform] = usePlatform();
   const L = usePltLookups().data;
   const payload: Record<string, unknown> = { platform, month };
   FILTERS.forEach(([k, p]) => { const v = params.get(k); if (v) payload[p] = v; });
   const q = useApi<SaleRow[]>('plt.sales', payload);
   const rows = useMemo(() => q.data || [], [q.data]);
-  const t = useTable(rows, { sort: { key: 'paidAt', dir: 'desc' } });
+  const t = useTable(rows, { name: 'plt.sales', sort: { key: 'paidAt', dir: 'desc' } });
   const totals = rows.reduce((s, r) => ({ amount: s.amount + r.amount, fee: s.fee + r.fee, net: s.net + r.net }), { amount: 0, fee: 0, net: 0 });
   const label = (k: string, v: string) => {
     if (k === 'pkg') return L?.packages.find((p) => p.id === v)?.name || v;
@@ -206,11 +211,9 @@ export function SalesMonthPage() {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Link to={pltLink('/platforms/sales', platform)} className="text-[13px] font-semibold text-accent-fg no-underline">{tr("المبيعات الشهرية")}</Link>
-        <span className="text-muted">/</span>
-        <b>{periodLabel(month)}</b>
+        <h2 className="m-0 me-1 text-[17px] font-semibold">{periodLabel(month)}</h2>
         {active.map((k) => (
-          <button key={k} type="button" onClick={() => drop(k)} className="inline-flex cursor-pointer items-center gap-1 rounded-full border-0 bg-chip px-2.5 py-1 text-[12px] text-fg">
+          <button key={k} type="button" onClick={() => drop(k)} aria-label={tr("إزالة التصفية: {0}", label(k, params.get(k) || ''))} className="inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-lg border border-accent/60 bg-accent-soft px-3 text-[13px] font-medium text-accent-fg hover:bg-accent hover:text-on-accent sm:h-8">
             {label(k, params.get(k) || '')}<Icon name="x" size={12} />
           </button>
         ))}
@@ -222,10 +225,10 @@ export function SalesMonthPage() {
       </div>
       <Card padded={false}>
         <CardHeader title={tr("العمليات")} />
-        {q.isError ? <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} /> : !q.data ? <Loader /> : rows.length === 0 ? (
+        {q.isError ? <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} /> : !q.data ? <TableSkeleton cols={7} /> : rows.length === 0 ? (
           <EmptyState title={tr("لا عمليات بهذه التصفية")} />
         ) : (
-          <DataTable sticky sort={t.sort} onSort={t.onSort} pager={<Pager {...t.pager} />} minWidth={760}
+          <DataTable sticky sort={t.sort} onSort={t.onSort} pager={<Pager {...t.pager} />} minWidth={840}
             head={[{ key: 'paidAt', label: tr("الوقت") }, { key: 'gatewayId', label: tr("رقم العملية") }, { key: 'packageName', label: tr("الباقة") }, { key: 'methodLabel', label: tr("الوسيلة") },
               { key: 'channelLabel', label: tr("القناة") }, { key: 'country', label: tr("الدولة") }, { key: 'amount', label: tr("المبلغ") }, { key: 'net', label: tr("الصافي") }, tr("المشتري")]}>
             {t.rows.map((r) => (

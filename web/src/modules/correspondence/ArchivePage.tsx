@@ -10,9 +10,10 @@ import { api, ApiError } from '../../lib/api';
 import { useAction, useApi } from '../../lib/useApi';
 import { dmy } from '../../lib/format';
 import { readTable } from '../../lib/xlsx';
-import { Badge, Card, CardHeader, EmptyState, ErrorBox, Loader } from '../../ui/Display';
+import { Badge, Card, CardHeader, EmptyState, ErrorBox } from '../../ui/Display';
 import { Button } from '../../ui/Button';
-import { Pager, SearchBox, Segmented } from '../../ui/Controls';
+import { FilterBar, Pager, Segmented, TableSkeleton } from '../../ui/Controls';
+import { useViewState } from '../../lib/viewState';
 import { Checkbox, Select, TextInput, Textarea } from '../../ui/Field';
 import { Dialog } from '../../ui/Overlay';
 import { Icon } from '../../ui/Icon';
@@ -42,10 +43,10 @@ function excelDate(v: string) {
 
 export default function ArchivePage() {
   const lk = useCorLookups();
-  const [review, setReview] = useState<'pending' | 'done' | ''>('pending');
-  const [q, setQ] = useState('');
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState(25);
+  const [review, setReview] = useViewState<'pending' | 'done' | ''>('cor.arc.review', 'pending');
+  const [q, setQ] = useViewState('cor.arc.q', '');
+  const [page, setPage] = useViewState('cor.arc.page', 1);
+  const [size, setSize] = useViewState('cor.arc.size', 25);
   const [editing, setEditing] = useState<ArchiveRow | null>(null);
   const list = useApi<ArchivePage>('cor.archive.list', { review: review || undefined, q: q || undefined, page, pageSize: size });
   const L = lk.data, can = !!L?.canArchive;
@@ -55,12 +56,12 @@ export default function ArchivePage() {
       {can && <ImportCard />}
       <TextSearchCard />
       <Card padded={false}>
-        <div className="flex flex-wrap items-end gap-3 px-5 pt-4">
-          <Segmented label={tr("التدقيق")} value={review} onChange={(v) => { setReview(v); setPage(1); }}
-            options={[{ value: 'pending', label: tr("بانتظار التدقيق"), count: list.data?.pending }, { value: 'done', label: tr("مدقّقة") }, { value: '', label: tr("الكل") }]} />
-          <div className="min-w-[200px] flex-1"><SearchBox id="arc-search" value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder={tr("بحث بالرقم أو الرقم الأصلي أو الموضوع أو النص")} /></div>
+        <div className="border-b border-line p-4">
+          <FilterBar id="arc-search" search={q} onSearch={(v) => { setQ(v); setPage(1); }} placeholder={tr("بحث بالرقم أو الرقم الأصلي أو الموضوع أو النص")} count={list.data && tr("{0} مستند", list.data.total)}
+            lead={<Segmented label={tr("التدقيق")} value={review} onChange={(v) => { setReview(v); setPage(1); }}
+              options={[{ value: 'pending', label: tr("بانتظار التدقيق"), count: list.data?.pending }, { value: 'done', label: tr("مدقّقة") }, { value: '', label: tr("الكل") }]} />} />
         </div>
-        {list.isError ? <ErrorBox message={(list.error as Error).message} onRetry={() => list.refetch()} /> : !list.data ? <Loader /> : list.data.rows.length === 0 ? (
+        {list.isError ? <ErrorBox message={(list.error as Error).message} onRetry={() => list.refetch()} /> : !list.data ? <TableSkeleton cols={3} /> : list.data.rows.length === 0 ? (
           <EmptyState title={review === 'pending' ? tr("لا مستندات بانتظار التدقيق") : tr("لا مستندات في الأرشيف التاريخي")} body={can ? tr("ارفع ملفات PDF للمراسلات الورقية القديمة من البطاقة أعلاه.") : undefined} />
         ) : (
           <>
@@ -74,7 +75,7 @@ export default function ArchivePage() {
                 {can && <Button size="sm" variant={r.reviewStatus === 'pending' ? 'primary' : 'ghost'} icon="edit" onClick={() => setEditing(r)}>{r.reviewStatus === 'pending' ? tr("تدقيق") : tr("تعديل")}</Button>}
               </div>
             ))}
-            <div className="border-t border-line px-5 py-2"><Pager page={page} pages={pages} total={list.data.total} size={size} onPage={setPage} onSize={(n) => { setSize(n); setPage(1); }} /></div>
+            <Pager page={page} pages={pages} total={list.data.total} size={size} onPage={setPage} onSize={(n) => { setSize(n); setPage(1); }} />
           </>
         )}
       </Card>

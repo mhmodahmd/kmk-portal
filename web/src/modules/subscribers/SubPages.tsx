@@ -8,7 +8,9 @@ import { Badge, Card, CardHeader, EmptyState, ErrorBox, Loader, PageHeader } fro
 import { Bars, Kpi, PanelTitle, TrendBars } from '../../ui/Dashboard';
 import { Button, IconAction } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
-import { DataTable, Facts, Pager, SearchBox, TabNav, useTable } from '../../ui/Controls';
+import { DataTable, Facts, FilterBar, Pager, TabNav, TableSkeleton, useTable, rowClick } from '../../ui/Controls';
+import { useViewState } from '../../lib/viewState';
+import { useCrumb } from '../../lib/useCrumb';
 import { Checkbox, Select, TextInput, Textarea } from '../../ui/Field';
 import { Dialog, useToast } from '../../ui/Overlay';
 import { ReasonDialog } from '../../ui/Decide';
@@ -28,7 +30,7 @@ export function SubLayout() {
   ];
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader eyebrow={tr("المالية")} title={tr("المشتركون")} subtitle={tr("من جدّد ومن لم يجدد، ومتابعة التواصل معهم")} />
+      <PageHeader title={tr("المشتركون")} subtitle={tr("من جدّد ومن لم يجدد، ومتابعة التواصل معهم")} />
       <TabNav label={tr("أقسام المشتركين")} items={items} />
       <Outlet />
     </div>
@@ -91,13 +93,13 @@ export function SubListPage() {
   const [params, setParams] = useSearchParams();
   const status = params.get('status') || '', pkg = params.get('pkg') || '';
   const [search, setSearch] = useState('');
-  const [assigned, setAssigned] = useState('');
+  const [assigned, setAssigned] = useViewState('sub.list.assigned', '');
   const set = (k: string, v: string) => { const n = new URLSearchParams(params); if (v) n.set(k, v); else n.delete(k); setParams(n, { replace: true }); };
   const q = useApi<SubRow[]>('sub.list', { status: status || undefined, packageId: pkg || undefined, assigned: assigned || undefined });
   const rows = useMemo(() => {
     return (q.data || []).filter((r) => matchesSub(r, search));
   }, [q.data, search]);
-  const t = useTable(rows, { sort: { key: 'expiresAt', dir: 'asc' } });
+  const t = useTable(rows, { name: 'sub.list', sort: { key: 'expiresAt', dir: 'asc' } });
   const [exporting, setExporting] = useState(false);
   const exportCsv = async () => {
     setExporting(true);
@@ -109,22 +111,23 @@ export function SubListPage() {
   };
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-end gap-3">
-        <Select label={tr("الحالة")} className="w-48" value={status} onChange={(e) => set('status', e.target.value)} options={[{ value: '', label: tr("الكل") }, ...(L?.statuses || []).map((s) => ({ value: s.id, label: s.label }))]} />
-        <Select label={tr("الباقة")} className="w-44" value={pkg} onChange={(e) => set('pkg', e.target.value)} options={[{ value: '', label: tr("الكل") }, ...(L?.packages || []).map((p) => ({ value: p.id, label: p.name }))]} />
-        <Select label={tr("المسؤول")} className="w-36" value={assigned} onChange={(e) => setAssigned(e.target.value)} options={[{ value: '', label: tr("الكل") }, { value: 'me', label: tr("المسندون إليّ") }, { value: 'none', label: tr("غير مسندين") }]} />
-        <div className="min-w-[200px] flex-1"><SearchBox id="sub-search" value={search} onChange={setSearch} placeholder={tr("بحث بالاسم أو الجوال")} /></div>
-        {L?.isManager && <Button size="sm" variant="ghost" icon="download" loading={exporting} disabled={!rows.length} onClick={exportCsv}>{tr("تنزيل القائمة (Excel)")}</Button>}
-      </div>
+      <FilterBar id="sub-search" search={search} onSearch={setSearch} placeholder={tr("بحث بالاسم أو الجوال")} count={q.data && tr("{0} مشترك", rows.length)}
+        filters={[
+          { key: 'status', label: tr("الحالة"), value: status, onChange: (v) => set('status', v), options: [{ value: '', label: tr("الكل") }, ...(L?.statuses || []).map((s) => ({ value: s.id, label: s.label }))] },
+          { key: 'pkg', label: tr("الباقة"), value: pkg, onChange: (v) => set('pkg', v), options: [{ value: '', label: tr("الكل") }, ...(L?.packages || []).map((p) => ({ value: p.id, label: p.name }))] },
+          { key: 'assigned', label: tr("المسؤول"), value: assigned, onChange: setAssigned, options: [{ value: '', label: tr("الكل") }, { value: 'me', label: tr("المسندون إليّ") }, { value: 'none', label: tr("غير مسندين") }] }
+        ]}
+        onClear={() => { setAssigned(''); setParams({}, { replace: true }); }}
+        actions={L?.isManager && <Button size="sm" variant="ghost" icon="download" loading={exporting} disabled={!rows.length} onClick={exportCsv}>{tr("تنزيل القائمة (Excel)")}</Button>} />
       <Card padded={false}>
-        {q.isError ? <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} /> : !q.data ? <Loader /> : rows.length === 0 ? (
-          <EmptyState title={tr("لا مشتركين بهذه التصفية")} />
+        {q.isError ? <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} /> : !q.data ? <TableSkeleton cols={7} /> : rows.length === 0 ? (
+          <EmptyState icon="subscribers" title={tr("لا مشتركين بهذه التصفية")} />
         ) : (
           <DataTable sticky sort={t.sort} onSort={t.onSort} pager={<Pager {...t.pager} />} minWidth={880}
             head={[{ key: 'name', label: tr("المشترك") }, { key: 'packageName', label: tr("الباقة") }, { key: 'expiresAt', label: tr("ينتهي") }, { key: 'status', label: tr("الحالة") },
               { key: 'lastContactAt', label: tr("آخر تواصل") }, { key: 'purchases', label: tr("مرات الشراء") }, { key: 'assignedName', label: tr("المسؤول") }]}>
             {t.rows.map((r) => (
-              <tr key={r.ref} className="cursor-pointer hover:bg-chip/40" onClick={() => nav(detailLink(r.ref))}>
+              <tr key={r.ref} className="cursor-pointer hover:bg-chip/40" onClick={rowClick(() => nav(detailLink(r.ref)))}>
                 <td><span className="flex flex-col"><Link to={detailLink(r.ref)} className="font-semibold text-fg no-underline">{r.name || (r.forgotten ? tr("(حُذفت بياناته)") : tr("(بلا اسم)"))}</Link>
                   <ContactLine r={r} /></span></td>
                 <td className="text-[13px]">{r.packageName}</td>
@@ -158,12 +161,12 @@ export function SubDetailPage() {
   const optAct = useAction<{ ref: string; optOut: boolean; reason?: string }>('sub.optout', { invalidate: KEYS, success: tr("حُدّث") });
   const forgetAct = useAction('sub.forget', { invalidate: KEYS, success: tr("حُذفت بيانات المشترك"), onSuccess: () => { setForgetting(false); setShown(null); } });
   const assignAct = useAction('sub.assign', { invalidate: KEYS, success: tr("أُسند"), onSuccess: () => setAssignTo(null) });
+  useCrumb(shown?.name || q.data?.name || (q.data ? tr("(بلا اسم)") : ''));
   if (q.isError) return <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />;
   const s = q.data;
   if (!s) return <Loader />;
   return (
     <div className="flex flex-col gap-4">
-      <Link to="/subscribers/list" className="text-[13px] font-semibold text-accent-fg no-underline">{tr("المشتركون")}</Link>
       <Card className="flex flex-col gap-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>

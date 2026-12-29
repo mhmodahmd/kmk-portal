@@ -8,6 +8,7 @@ import { cx } from '../../ui/cx';
 import { DashboardSkeleton } from '../correspondence/CorDashboardPage';
 import { Money, STATUS_TONE, kwd } from './shared';
 import type { CusRequest, CustodyView, VoucherView } from './types';
+import { DataTable } from '../../ui/Controls';
 
 interface CusDashboard {
   today: string; month: string; alertPercent: number;
@@ -56,25 +57,20 @@ export default function CustodyOverviewPage() {
       <Card padded={false}>
         <CardHeader title={tr("العهد النشطة · {0}", k.activeCount)} action={<Link to="/custody/all" className="text-[13px] font-semibold text-accent-fg no-underline">{tr("كل العهد")}</Link>} />
         {d.custodies.length === 0 ? <p className="m-0 px-5 pb-4 text-[13px] text-muted">{tr("لا عهد نشطة.")}</p> : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[700px] border-collapse text-right">
-              <thead><tr className="border-b border-line text-[12px] text-muted"><th className="px-4 py-2.5 font-semibold">{tr("العهدة")}</th><th className="px-4 py-2.5 font-semibold">{tr("الحالة")}</th><th className="px-4 py-2.5 font-semibold">{tr("المتاح")}</th><th className="px-4 py-2.5 font-semibold">{tr("المصروف")}</th><th className="px-4 py-2.5 font-semibold">{tr("المتبقي")}</th><th className="px-4 py-2.5 font-semibold">{tr("نسبة الصرف")}</th></tr></thead>
-              <tbody className="[&>tr]:border-t [&>tr]:border-line [&_td]:px-4 [&_td]:py-2.5">
-                {d.custodies.map((c) => (
-                  <tr key={c.id} className="hover:bg-chip/40">
-                    <td><Link to={'/custody/' + c.id} className="font-semibold text-fg no-underline">{c.employeeName}</Link><div className="text-[12px] text-muted"><span className="num">{c.id}</span> · {c.periodLabel} · {dmy(c.openDate)}</div></td>
-                    <td><Badge tone={STATUS_TONE[c.status]}>{c.statusLabel}</Badge></td>
-                    <td><Money fils={c.available} /></td>
-                    <td><Money fils={c.totalSpent} /></td>
-                    <td><Money fils={c.remaining} strong className={cx(c.overspent && 'text-bad')} /></td>
-                    <td className="min-w-[140px]">
-                      <span className="flex items-center gap-2"><span className="h-2 flex-1 overflow-hidden rounded-full bg-chip"><span className={cx('block h-full rounded-full', c.overspent ? 'bg-bad-solid' : c.alert ? 'bg-warn' : 'bg-ok')} style={{ width: Math.min(100, c.percent) + '%' }} /></span><span className={cx('num w-10 text-end text-[12px]', (c.alert || c.overspent) && 'font-semibold text-bad')}>{c.percent}%</span></span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable minWidth={760} head={[tr("العهدة"), tr("الحالة"), tr("المتاح"), tr("المصروف"), tr("المتبقي"), tr("نسبة الصرف")]}>
+            {d.custodies.map((c) => (
+              <tr key={c.id} className="hover:bg-chip/40">
+                <td><Link to={'/custody/' + c.id} className="font-semibold text-fg no-underline">{c.employeeName}</Link><div className="text-[12px] text-muted"><span className="num">{c.id}</span> · {c.periodLabel} · {dmy(c.openDate)}</div></td>
+                <td><Badge tone={STATUS_TONE[c.status]}>{c.statusLabel}</Badge></td>
+                <td><Money fils={c.available} /></td>
+                <td><Money fils={c.totalSpent} /></td>
+                <td><Money fils={c.remaining} strong className={cx(c.overspent && 'text-bad')} /></td>
+                <td className="min-w-[140px]">
+                  <span className="flex items-center gap-2"><span className="h-1.5 min-w-16 flex-1 overflow-hidden rounded-full bg-chip"><span className={cx('block h-full rounded-full', c.overspent ? 'bg-bad-solid' : c.alert ? 'bg-warn' : 'bg-ok')} style={{ width: Math.min(100, c.percent) + '%' }} /></span><span className={cx('num w-10 text-end text-[12px]', (c.alert || c.overspent) && 'font-semibold text-bad')}>{c.percent}%</span></span>
+                </td>
+              </tr>
+            ))}
+          </DataTable>
         )}
       </Card>
 

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { tr } from '../../lib/i18n';
 import { ApiError } from '../../lib/api';
@@ -6,6 +6,7 @@ import { useAction, useApi } from '../../lib/useApi';
 import { formatDateTime } from '../../lib/format';
 import { Badge, Card, CardHeader, EmptyState, ErrorBox, Loader, DangerZone } from '../../ui/Display';
 import { Button } from '../../ui/Button';
+import { RowActions } from '../../ui/Menu';
 import { DataTable } from '../../ui/Controls';
 import { Checkbox, Select, TextInput, Textarea } from '../../ui/Field';
 import { Dialog } from '../../ui/Overlay';
@@ -19,6 +20,7 @@ import { useOpenFile } from '../../ui/FileViewer';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import type { CustodyDetail, ExpenseView } from './types';
+import { useCrumb } from '../../lib/useCrumb';
 
 export default function CustodyDetailPage() {
   const { id = '' } = useParams();
@@ -39,6 +41,8 @@ export default function CustodyDetailPage() {
   const qc = useQueryClient();
   const [uploading, setUploading] = useState('');
   const view = useOpenFile();
+  const picker = useRef<HTMLInputElement>(null);
+  const pickFor = useRef('');
   const attach = async (expenseId: string, file?: File) => {
     if (!file) return;
     setUploading(expenseId);
@@ -51,6 +55,7 @@ export default function CustodyDetailPage() {
   const reject = useAction('cus.reject', { invalidate: inv, success: tr("رُفض الإقفال وأُعيدت العهدة للموظف"), silentError: true });
   const remove = useAction('cus.delete', { invalidate: ['cus.list', 'cus.home'], success: tr("حُذفت العهدة"), silentError: true, onSuccess: () => nav('/custody/all') });
 
+  useCrumb(q.data?.custody.id);
   if (q.isError) return <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />;
   if (!q.data) return <Loader />;
   const { custody: c, can, stages, expenses, vouchers } = q.data;
@@ -66,7 +71,7 @@ export default function CustodyDetailPage() {
           <StatusBadge c={c} />
           {c.isImported && <Badge>{tr("مستوردة")}</Badge>}
           <div className="ms-auto flex flex-wrap gap-2 no-print">
-            <Link to={'/custody/print/statement/' + c.id} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 font-medium text-fg no-underline hover:border-line-strong"><Icon name="printer" size={16} />{tr("كشف التسوية")}</Link>
+            <Link to={'/custody/print/statement/' + c.id} className="inline-flex h-11 items-center sm:h-9 gap-1.5 rounded-lg border border-line bg-surface px-3 font-medium text-fg no-underline hover:border-line-strong"><Icon name="printer" size={16} />{tr("كشف التسوية")}</Link>
             <QuickTaskButton variant="secondary" draft={{ linkedType: 'custody', linkedId: c.id, linkedLabel: c.id + ' · ' + c.employeeName }} />
           </div>
         </div>
@@ -108,15 +113,17 @@ export default function CustodyDetailPage() {
         <Card padded={false} className="min-w-0 flex-[3_1_560px]">
           <CardHeader title={tr("البنود ({0})", expenses.length)} />
           {expenses.length === 0 ? <EmptyState title={tr("لا بنود بعد")} body={can.edit ? tr("سجّل كل مصروف فور حدوثه مع صورة الفاتورة أو سبب عدم وجودها.") : undefined} /> : (
-            <DataTable head={['#', tr("التاريخ"), tr("البيان"), tr("التصنيف"), tr("المبلغ"), '']} minWidth={720}>
+            <>
+            <input ref={picker} type="file" accept={ACCEPT} className="hidden" aria-label={tr("إرفاق")} onChange={(ev) => { attach(pickFor.current, ev.target.files?.[0]); ev.target.value = ''; }} />
+            <DataTable head={['#', tr("التاريخ"), tr("البيان"), tr("التصنيف"), tr("المبلغ"), '']} minWidth={640} title={2}>
               {expenses.map((e) => {
                 if (e.entryType === 'expense') n++;
                 return (
                   <tr key={e.id} className="align-top">
-                    <td className="num text-muted">{e.entryType === 'expense' ? n : '+'}</td>
+                    <td data-skip className="num text-muted">{e.entryType === 'expense' ? n : '+'}</td>
                     <td className="num whitespace-nowrap">{dateLabel(e.date)}</td>
                     <td>
-                      <div>{e.description}</div>
+                      <div><span className="only-cards num text-muted">{e.entryType === 'expense' ? n + '. ' : '+ '}</span>{e.description}</div>
                       <div className="text-[12px] text-muted">
                         {[e.project, e.docType, e.vendor, e.invoiceNo, e.noAttachmentReason && tr("بلا مرفق: {0}", e.noAttachmentReason)].filter(Boolean).join(' · ')}
                       </div>
@@ -135,22 +142,22 @@ export default function CustodyDetailPage() {
                       {e.reviewNote && <div className="mt-1 rounded bg-warn-bg px-2 py-1 text-[12px] text-warn">{tr("ملاحظة المحاسب: {0}", e.reviewNote)}</div>}
                     </td>
                     <td>{e.entryType === 'receipt' ? <Badge tone="info">{e.entryLabel}</Badge> : e.category}</td>
-                    <td className={e.entryType === 'receipt' ? 'text-ok' : ''}><Money fils={e.entryType === 'receipt' ? e.amount : -e.amount} className={e.entryType === 'expense' ? '!text-fg' : ''} /></td>
+                    <td data-lead className={e.entryType === 'receipt' ? 'text-ok' : ''}><Money fils={e.entryType === 'receipt' ? e.amount : -e.amount} className={e.entryType === 'expense' ? '!text-fg' : ''} /></td>
                     <td className="text-left whitespace-nowrap no-print">
-                      {can.edit && lk.data?.drive && e.entryType === 'expense' && (
-                        <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-3 text-[13px] font-medium text-accent-fg hover:bg-chip">
-                          <Icon name={uploading === e.id ? 'refresh' : 'file'} size={16} />{uploading === e.id ? tr("جارٍ الرفع") : tr("إرفاق")}
-                          <input type="file" accept={ACCEPT} className="sr-only" disabled={!!uploading} onChange={(ev) => { attach(e.id, ev.target.files?.[0]); ev.target.value = ''; }} />
-                        </label>
-                      )}
-                      {can.edit && <Button size="sm" variant="ghost" icon="edit" onClick={() => setEditing(e)}>{tr("تعديل")}</Button>}
-                      {can.edit && <Button size="sm" variant="ghost" icon="trash" onClick={() => setDeleting(e)}>{tr("حذف")}</Button>}
-                      {can.note && <Button size="sm" variant="ghost" icon="edit" onClick={() => setNoting(e)}>{tr("ملاحظة")}</Button>}
+                      <RowActions label={tr("إجراءات البند")} main={[
+                        can.edit && { icon: 'edit', label: tr("تعديل"), onClick: () => setEditing(e) },
+                        !can.edit && can.note && { icon: 'edit', label: tr("ملاحظة"), onClick: () => setNoting(e) }
+                      ]} more={[
+                        can.edit && !!lk.data?.drive && e.entryType === 'expense' && { icon: 'file', label: uploading === e.id ? tr("جارٍ الرفع") : tr("إرفاق"), disabled: !!uploading, onClick: () => { pickFor.current = e.id; picker.current?.click(); } },
+                        can.edit && can.note && { icon: 'edit', label: tr("ملاحظة"), onClick: () => setNoting(e) },
+                        can.edit && { icon: 'trash', label: tr("حذف"), danger: true, onClick: () => setDeleting(e) }
+                      ]} />
                     </td>
                   </tr>
                 );
               })}
             </DataTable>
+            </>
           )}
         </Card>
 

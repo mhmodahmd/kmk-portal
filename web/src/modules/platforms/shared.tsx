@@ -44,7 +44,7 @@ export function PltLayout() {
   ];
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader eyebrow={tr("المالية")} title={tr("المنصات")} subtitle={tr("إيرادات صاد القرآني ومقرأة تراث: مبيعات التطبيق، والرعايات والعقود")} />
+      <PageHeader title={tr("المنصات")} subtitle={tr("إيرادات صاد القرآني ومقرأة تراث: مبيعات التطبيق، والرعايات والعقود")} />
       {L && (
         <div className="overflow-x-auto">
           <Segmented label={tr("المنصة")} value={platform} onChange={setPlatform}

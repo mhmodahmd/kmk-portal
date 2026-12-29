@@ -1,5 +1,5 @@
 import { tr } from '../lib/i18n';
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon, type IconName } from './Icon';
 import { cx } from './cx';
@@ -10,19 +10,24 @@ import { cx } from './cx';
  * الألوان من متغيرات الهوية فقط، ولا يُعتمد على اللون وحده: كل سلسلة لها اسم ورقم.
  */
 export type KpiTone = 'ok' | 'warn' | 'bad' | 'info';
-const KPI_ICON: Record<KpiTone, string> = { bad: 'bg-bad-bg text-bad', warn: 'bg-warn-bg text-warn', ok: 'bg-ok-bg text-ok', info: 'bg-accent-soft text-accent-fg' };
 
-/** مؤشر رئيسي: تسمية، رقم كبير، أيقونة ملوّنة بالحالة، وسطر توضيحي. يصبح رابطاً مع `to` */
+/**
+ * مؤشر رئيسي: تسمية، رقم كبير، وسطر توضيحي. يصبح رابطاً مع `to`.
+ * اللون للمتأخر وما يحتاج إجراء فقط (`strong` مع bad أو warn)؛ الحالة الطبيعية محايدة ولا تُلوَّن كمشكلة.
+ */
 export function Kpi({ label, value, icon, foot, to, tone = 'info', strong }: { label: string; value: ReactNode; icon: IconName; foot?: ReactNode; to?: string; tone?: KpiTone; strong?: boolean }) {
+  const hot = strong && (tone === 'bad' || tone === 'warn');
   const body = (
     <>
-      <span className="flex items-start justify-between gap-2 font-medium leading-tight text-muted"><span className="min-w-0 text-[13px] sm:text-[14px]">{label}</span><span className={cx('inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg', KPI_ICON[tone])}><Icon name={icon} size={18} /></span></span>
-      <span className={cx('text-[28px] font-bold leading-none num', strong && tone === 'bad' && 'text-bad', strong && tone === 'warn' && 'text-warn')}>{value}</span>
-      {foot && <span className="mt-auto text-[12px] text-muted">{foot}</span>}
+      <span className="flex items-start justify-between gap-2 text-[13px] font-medium leading-snug text-muted">
+        <span className="min-w-0">{label}</span><Icon name={icon} size={18} className={cx('shrink-0', hot && (tone === 'bad' ? 'text-bad' : 'text-warn'))} />
+      </span>
+      <span className={cx('num text-[21px] font-bold leading-tight sm:text-[28px]', hot && (tone === 'bad' ? 'text-bad' : 'text-warn'))}>{value}</span>
+      {foot && <span className="mt-auto text-[12px] leading-snug text-muted">{foot}</span>}
     </>
   );
-  const cls = 'flex min-w-0 flex-col gap-2.5 rounded-xl border border-line bg-surface p-4 text-fg no-underline sm:p-5';
-  return to ? <Link to={to} className={cx(cls, 'hover:border-line-strong')}>{body}</Link> : <div className={cls}>{body}</div>;
+  const cls = 'flex min-w-0 flex-col gap-1 rounded-xl border border-line bg-surface p-3.5 text-fg no-underline sm:p-4';
+  return to ? <Link to={to} className={cx(cls, 'transition-colors hover:border-line-strong hover:bg-sunken')}>{body}</Link> : <div className={cls}>{body}</div>;
 }
 
 /** مقارنة بالفترة السابقة: +3 عن الشهر الماضي */
@@ -36,11 +41,11 @@ export function Change({ now, prev, label = tr("عن الشهر الماضي"), 
 /** خلايا صغيرة متلاصقة (إجمالي، نسبة…) */
 export function MiniStats({ items }: { items: { label: string; value: ReactNode; sub?: string; to?: string }[] }) {
   return (
-    <div className="grid gap-px overflow-hidden rounded-lg border border-line bg-line text-center" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
+    <div className={cx('grid gap-px overflow-hidden rounded-lg border border-line bg-line text-center sm:grid-cols-[repeat(var(--n),minmax(0,1fr))]', items.length > 3 ? 'grid-cols-2 [&>*:last-child:nth-child(odd)]:col-span-2 sm:[&>*:last-child:nth-child(odd)]:col-span-1' : 'grid-cols-[repeat(var(--n),minmax(0,1fr))]')} style={{ '--n': items.length } as CSSProperties}>
       {items.map((x) => {
         const body = (
           <>
-            <span className="text-[20px] font-bold leading-none num">{x.value}</span>
+            <span className="num break-words text-[17px] font-bold leading-tight sm:text-[20px]">{x.value}</span>
             <span className="text-[12px] text-muted">{x.label}</span>
             {x.sub && <span className="text-[11px] text-muted">{x.sub}</span>}
           </>
@@ -107,7 +112,7 @@ export function Bars({ rows, max: maxIn, empty = tr("لا بيانات") }: { ro
         );
         return (
           <li key={r.key} className="flex flex-col gap-1">
-            {r.to ? <Link to={r.to} className="text-fg no-underline hover:underline">{head}</Link> : head}
+            {r.to ? <Link to={r.to} className="-my-1 py-1 text-fg no-underline hover:underline max-sm:-my-1.5 max-sm:py-1.5">{head}</Link> : head}
             <span className="h-2 overflow-hidden rounded-full bg-chip"><span className={cx('block h-full rounded-full', BAR_TONE[r.tone || 'accent'])} style={{ width: Math.max(2, r.value * 100 / max) + '%' }} /></span>
           </li>
         );
@@ -126,46 +131,68 @@ export function Legend({ series }: { series: Series[] }) {
   );
 }
 
+/** عرض العنصر الفعلي بالبكسل، ليُرسم المخطط بمقاسه فلا تصغر نصوصه على الجوال */
+function useWidth(fallback: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [w, setW] = useState(fallback);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setW(Math.max(240, Math.round(el.clientWidth)));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, w] as const;
+}
+
 /**
  * أعمدة زمنية لسلسلة أو سلسلتين (أعمدة متجاورة لكل نقطة)، بتلميح لكل نقطة وتسميات مباشرة انتقائية.
- * `format` لعرض القيم (مبالغ مثلاً).
+ * `format` لعرض القيم (مبالغ مثلاً). تُرسم بعرض الحاوية، والتسميات تخفّ حين تضيق.
  */
 export function TrendBars({ data, series, labelOf, format, label, height = 150 }: {
   data: Record<string, number | string>[]; series: Series[]; labelOf: (d: Record<string, number | string>) => string; format?: (v: number) => string; label: string; height?: number;
 }) {
-  const H = height, W = 720, pad = 20, n = Math.max(1, data.length), step = (W - pad * 2) / n;
-  const gap = 3, bw = Math.max(5, Math.min(22, (step - 6) / series.length - gap));
+  const [ref, W] = useWidth(640);
+  const H = height, pad = 4, n = Math.max(1, data.length), step = (W - pad * 2) / n;
+  const gap = 3, bw = Math.max(4, Math.min(24, (step - 6) / series.length - gap));
   const max = Math.max(1, ...data.flatMap((d) => series.map((s) => Number(d[s.key]) || 0)));
   const fmt = format || ((v: number) => v.toLocaleString('en-US'));
-  const showLabel = n <= 13;
+  // القيمة فوق العمود حين يتسع لها مكانه، واسم الفترة كل نقطة أو أكثر حسب العرض
+  const longest = Math.max(...data.flatMap((d) => series.map((s) => fmt(Number(d[s.key]) || 0).length)), 1);
+  const showValues = step / series.length > longest * 6.2;
+  const every = Math.max(1, Math.ceil((Math.max(...data.map((d) => labelOf(d).length), 1) * 6.4 + 6) / step));
   return (
-    <svg viewBox={`0 0 ${W} ${H + 30}`} className="w-full" role="img" aria-label={label}>
-      {[0.5, 1].map((f) => <line key={f} x1={pad} x2={W - pad} y1={H - (H - 14) * f} y2={H - (H - 14) * f} stroke="var(--c-border)" strokeDasharray="3 4" />)}
-      <line x1={pad} x2={W - pad} y1={H} y2={H} stroke="var(--c-border)" />
-      {data.map((d, i) => {
-        const x0 = pad + i * step + (step - (bw * series.length + gap * (series.length - 1))) / 2;
-        const name = labelOf(d);
-        return (
-          <g key={String(d.key ?? i)}>
-            <rect x={pad + i * step} y={0} width={step} height={H} fill="transparent"><title>{name}: {series.map((s) => `${s.label} ${fmt(Number(d[s.key]) || 0)}`).join(' · ')}</title></rect>
-            {series.map((s, j) => {
-              const v = Number(d[s.key]) || 0, h = Math.round((v / max) * (H - 14)), x = x0 + j * (bw + gap);
-              return (
-                <g key={s.key}>
-                  <rect x={x} y={H - h} width={bw} height={h} rx={3} fill={v ? s.color : 'var(--c-chip)'} />
-                  {v > 0 && showLabel && <text x={x + bw / 2} y={H - h - 4} textAnchor="middle" fontSize="10" fill="var(--c-muted)" className="num">{fmt(v)}</text>}
-                </g>
-              );
-            })}
-            {(showLabel || i % 2 === 0) && <text x={pad + i * step + step / 2} y={H + 16} textAnchor="middle" fontSize="10" fill="var(--c-muted)">{name}</text>}
-          </g>
-        );
-      })}
-    </svg>
+    <div ref={ref} className="min-w-0">
+      <svg width={W} height={H + 26} viewBox={`0 0 ${W} ${H + 26}`} className="block max-w-full overflow-visible" role="img" aria-label={label}>
+        {[0.5, 1].map((f) => <line key={f} x1={0} x2={W} y1={H - (H - 18) * f} y2={H - (H - 18) * f} stroke="var(--c-border)" />)}
+        <line x1={0} x2={W} y1={H} y2={H} stroke="var(--c-border-strong)" />
+        {data.map((d, i) => {
+          const x0 = pad + i * step + (step - (bw * series.length + gap * (series.length - 1))) / 2;
+          const name = labelOf(d);
+          return (
+            <g key={String(d.key ?? i)} className="[&>rect:first-child]:hover:fill-chip">
+              <rect x={pad + i * step} y={0} width={step} height={H} rx={4} fill="transparent"><title>{name}: {series.map((s) => `${s.label} ${fmt(Number(d[s.key]) || 0)}`).join(' · ')}</title></rect>
+              {series.map((s, j) => {
+                const v = Number(d[s.key]) || 0, h = Math.max(v ? 2 : 0, Math.round((v / max) * (H - 18))), x = x0 + j * (bw + gap), r = Math.min(3, bw / 2, h);
+                return (
+                  <g key={s.key} pointerEvents="none">
+                    {v > 0 && <path d={`M${x} ${H}v${-(h - r)}a${r} ${r} 0 0 1 ${r} ${-r}h${bw - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - r}z`} fill={s.color} />}
+                    {v > 0 && showValues && <text x={x + bw / 2} y={H - h - 5} textAnchor="middle" fontSize="11" fill="var(--c-muted)" className="num">{fmt(v)}</text>}
+                  </g>
+                );
+              })}
+              {i % every === 0 && <text x={pad + i * step + step / 2} y={H + 18} textAnchor="middle" fontSize="11" fill="var(--c-muted)">{name}</text>}
+            </g>
+          );
+        })}
+      </svg>
+    </div>
   );
 }
 
 /** عنوان قسم في اللوحة مع عنصر جانبي */
 export function PanelTitle({ title, action }: { title: string; action?: ReactNode }) {
-  return <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="m-0 text-[16px] font-semibold">{title}</h2>{action}</div>;
+  return <div className="flex flex-wrap items-center justify-between gap-3 [&>a]:-mx-2 [&>a]:-my-2.5 [&>a]:inline-flex [&>a]:px-2 [&>a]:min-h-11 [&>a]:items-center"><h2 className="m-0 text-[15px] font-semibold">{title}</h2>{action}</div>;
 }

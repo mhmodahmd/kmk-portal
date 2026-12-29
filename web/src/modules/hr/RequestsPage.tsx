@@ -40,12 +40,12 @@ export default function RequestsPage() {
         <span className="flex-1" />
         {tab === 'leave' && <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>{tr("تسجيل إجازة لموظف")}</Button>}
       </div>
-      <div className="flex flex-wrap items-end gap-3">
-        <Select label={tr("الحالة")} className="w-[200px]" value={status} onChange={(e) => setStatus(e.target.value)} options={[
+      <div className="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
+        <Select label={tr("الحالة")} className="sm:w-[200px]" value={status} onChange={(e) => setStatus(e.target.value)} options={[
           { value: 'open', label: tr("بانتظار القرار") }, { value: 'approved', label: tr("معتمدة") }, { value: 'rejected', label: tr("مرفوضة") }, { value: 'cancelled', label: tr("ملغاة") }, { value: 'all', label: tr("الكل") }
         ]} />
-        <Select label={tr("الموظف")} className="w-[220px]" value={emp} onChange={(e) => setEmp(e.target.value)} options={[{ value: '', label: tr("كل الموظفين") }, ...employees.map((e) => ({ value: e.id, label: e.fullName }))]} />
-        {tab === 'leave' && <Select label={tr("السنة")} className="w-[120px]" value={year} onChange={(e) => setYear(e.target.value)} options={years.map((y) => ({ value: y, label: y }))} />}
+        <Select label={tr("الموظف")} className="sm:w-[220px]" value={emp} onChange={(e) => setEmp(e.target.value)} options={[{ value: '', label: tr("كل الموظفين") }, ...employees.map((e) => ({ value: e.id, label: e.fullName }))]} />
+        {tab === 'leave' && <Select label={tr("السنة")} className="sm:w-[120px]" value={year} onChange={(e) => setYear(e.target.value)} options={years.map((y) => ({ value: y, label: y }))} />}
       </div>
       {q.isError && <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />}
       {!q.data ? <Loader /> : (

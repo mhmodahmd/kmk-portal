@@ -47,7 +47,7 @@ export default function PltSettingsPage() {
         <CardHeader title={tr("الباقات")} action={<Button size="sm" icon="plus" onClick={() => setEditing({ item: null })}>{tr("باقة جديدة")}</Button>} />
         {L.packages.map((p) => (
           <div key={p.id} className="flex flex-wrap items-center gap-2 border-t border-line px-5 py-3">
-            <span className="flex min-w-0 flex-1 flex-col">
+            <span className="flex min-w-0 flex-[1_1_170px] flex-col">
               <span className={p.active ? 'font-semibold' : 'font-semibold text-muted line-through'}>{p.name}</span>
               <span className="text-[12px] text-muted">{[
                 tr("في الملف: «{0}»", p.code) + (p.aliases.length ? ' + ' + p.aliases.map((a) => '«' + a + '»').join(' ') : ''),

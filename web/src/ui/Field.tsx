@@ -1,14 +1,16 @@
 import { IS_EN, tr } from '../lib/i18n';
 import { forwardRef, useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { dmy, kwDate, parseDmy, typingDmy } from '../lib/format';
+import { OptionList, SEARCH_FROM, type Option } from './Combo';
 import { Icon } from './Icon';
 import { cx } from './cx';
 
-const control = 'w-full h-11 sm:h-10 rounded-lg border bg-surface px-3 text-fg placeholder:text-muted/70 outline-none transition-colors focus:border-accent';
+// حد الحقل بتباين 3:1 مع السطح (border-control)، والتركيز بحد وهالة زرقاء
+const control = 'aria-[invalid=true]:border-bad w-full h-11 sm:h-[38px] rounded-lg border bg-surface px-3 text-fg placeholder:text-muted/80 outline-none transition-[border-color,box-shadow] focus:border-accent focus:ring-3 focus:ring-accent/20 disabled:bg-chip/60 disabled:text-muted [&:is(input,textarea)]:read-only:bg-sunken';
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 /** خصائص تُمرَّر إلى عنصر الإدخال ليربط التحقق المحلي بالحقل */
-export interface FieldBind { onInvalid: (e: FormEvent<Control>) => void; onInput: () => void }
+export interface FieldBind { onInvalid: (e: FormEvent<Control>) => void; onInput: () => void; 'aria-invalid'?: true }
 
 /** رسالة عربية بدل رسائل المتصفح لقيود الإدخال (required/min/max/type) */
 function validityText(el: Control): string {
@@ -36,13 +38,18 @@ export function Field({ label, hint, error, required, children, className }: Fie
   const msgId = shown || hint ? id + '-msg' : undefined;
   const bind: FieldBind = {
     onInvalid: (e) => { e.preventDefault(); setLocal(validityText(e.currentTarget)); },
-    onInput: () => { if (local) setLocal(''); }
+    onInput: () => { if (local) setLocal(''); },
+    'aria-invalid': shown ? true : undefined
   };
   return (
     <div className={cx('flex flex-col gap-1.5', className)}>
       <label htmlFor={id} className="text-[13px] font-medium">{label}{required && <span aria-hidden="true" className="ms-0.5 text-bad">*</span>}</label>
       {children(id, msgId, bind)}
-      {(shown || hint) && <span id={msgId} className={cx('text-[12px]', shown ? 'text-bad' : 'text-muted')}>{shown || hint}</span>}
+      {(shown || hint) && (
+        <span id={msgId} className={cx('flex items-start gap-1 text-[12px] leading-relaxed', shown ? 'font-medium text-bad' : 'text-muted')}>
+          {shown && <Icon name="alert" size={14} className="mt-[2px] shrink-0" />}<span>{shown || hint}</span>
+        </span>
+      )}
     </div>
   );
 }
@@ -55,7 +62,7 @@ export const TextInput = forwardRef<HTMLInputElement, InputProps>(function TextI
     <Field label={label} hint={hint} error={error} required={required} className={className}>
       {(id, d, bind) => (
         <input ref={ref} id={id} aria-describedby={d} aria-invalid={!!error || undefined} required={required} {...bind}
-          className={cx(control, error ? 'border-bad' : 'border-line', ltr && 'ltr text-right')} {...rest} />
+          className={cx(control, error ? 'border-bad' : 'border-control', ltr && 'ltr text-right')} {...rest} />
       )}
     </Field>
   );
@@ -115,7 +122,7 @@ const DateInput = forwardRef<HTMLInputElement, InputProps>(function DateInput({ 
                 else { const p = parseDmy(v); if (p) emit(p, time); }
               }}
               onBlur={(e) => { if (day) setText(dmy(day)); rest.onBlur?.(e); }}
-              className={cx(control, 'num text-right', IS_EN ? 'pr-12' : 'pl-12', error ? 'border-bad' : 'border-line')} />
+              className={cx(control, 'num text-right', IS_EN ? 'pr-12' : 'pl-12', error ? 'border-bad' : 'border-control')} />
             <span className="absolute end-1 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-muted">
               <Icon name="calendar" size={18} />
               {!locked && (
@@ -130,7 +137,7 @@ const DateInput = forwardRef<HTMLInputElement, InputProps>(function DateInput({ 
           {withTime && (
             <input type="time" dir="ltr" required={required} disabled={disabled} readOnly={readOnly} aria-label={tr("الساعة")} value={time}
               onChange={(e) => { setTime(e.target.value); emit(day, e.target.value); }}
-              className={cx(control, 'num w-[130px]', error ? 'border-bad' : 'border-line')} />
+              className={cx(control, 'num w-[130px]', error ? 'border-bad' : 'border-control')} />
           )}
         </div>
       )}
@@ -145,10 +152,10 @@ export function PasswordInput({ label, hint, error, required, className, ...rest
       {(id, d, bind) => (
         <div className="relative">
           <input id={id} type={show ? 'text' : 'password'} aria-describedby={d} aria-invalid={!!error || undefined} required={required} {...bind}
-            className={cx(control, 'ltr text-right', IS_EN ? 'pr-12' : 'pl-12', error ? 'border-bad' : 'border-line')} {...rest} />
+            className={cx(control, 'ltr text-right', IS_EN ? 'pr-12' : 'pl-12', error ? 'border-bad' : 'border-control')} {...rest} />
           <button type="button" onClick={() => setShow(!show)} aria-label={show ? tr("إخفاء كلمة المرور") : tr("إظهار كلمة المرور")}
             className="absolute end-1 top-1/2 -translate-y-1/2 h-9 w-9 inline-flex items-center justify-center rounded-md text-muted hover:text-fg cursor-pointer">
-            <Icon name="eye" size={19} />
+            <Icon name={show ? 'eyeOff' : 'eye'} size={18} />
           </button>
         </div>
       )}
@@ -156,17 +163,59 @@ export function PasswordInput({ label, hint, error, required, className, ...rest
   );
 }
 
-type SelectProps = SelectHTMLAttributes<HTMLSelectElement> & { label: string; hint?: string; error?: string; options: { value: string; label: string }[] };
+type SelectProps = SelectHTMLAttributes<HTMLSelectElement> & { label: string; hint?: string; error?: string; options: Option[] };
 
+/**
+ * قائمة اختيار. القصيرة بأداة المتصفح، والطويلة (SEARCH_FROM خياراً فأكثر) بقائمة فيها بحث.
+ * `onChange` يصل بالشكل نفسه في الحالتين: e.target.value.
+ */
 export function Select({ label, hint, error, required, options, className, ...rest }: SelectProps) {
+  const long = options.length >= SEARCH_FROM && !rest.multiple;
   return (
     <Field label={label} hint={hint} error={error} required={required} className={className}>
-      {(id, d, bind) => (
-        <select id={id} aria-describedby={d} aria-invalid={!!error || undefined} required={required} {...bind} className={cx(control, error ? 'border-bad' : 'border-line', 'pe-8')} {...rest}>
-          {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
-      )}
+      {(id, d, bind) => (long
+        ? <LongSelect id={id} describedBy={d} bind={bind} label={label} invalid={!!error} required={required} options={options} {...rest} />
+        : (
+          <span className="relative">
+            <select id={id} aria-describedby={d} aria-invalid={!!error || undefined} required={required} {...bind} className={cx(control, 'cursor-pointer appearance-none pe-9', error ? 'border-bad' : 'border-control')} {...rest}>
+              {options.map((o) => <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>)}
+            </select>
+            <Icon name="chevronDown" size={16} className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-muted" />
+          </span>
+        ))}
     </Field>
+  );
+}
+
+/** زر يفتح قائمة بحث، ومعه select مخفي يحمل القيمة حتى تعمل قيود النموذج (required) ورسائلها كبقية الحقول */
+function LongSelect({ id, describedBy, bind, label, invalid, required, options, value, onChange, disabled }: {
+  id: string; describedBy?: string; bind: FieldBind; label: string; invalid: boolean; required?: boolean; options: Option[];
+} & Pick<SelectHTMLAttributes<HTMLSelectElement>, 'value' | 'onChange' | 'disabled'>) {
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const v = String(value ?? '');
+  const cur = options.find((o) => o.value === v);
+  const pick = (n: string) => {
+    onChange?.({ target: { value: n }, currentTarget: { value: n } } as unknown as ChangeEvent<HTMLSelectElement>);
+    bind.onInput();
+    // يصل إلى الحوار ليعرف أن فيه تعديلاً لم يُحفظ
+    btn.current?.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  return (
+    <span className="relative">
+      <button ref={btn} id={id} type="button" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-describedby={describedBy} aria-invalid={invalid || undefined}
+        onClick={() => setOpen(!open)} onKeyDown={(e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setOpen(true); } }}
+        className={cx(control, 'flex cursor-pointer items-center gap-2 text-start disabled:cursor-default', invalid ? 'border-bad' : 'border-control', open && 'border-accent ring-3 ring-accent/20')}>
+        <span className={cx('min-w-0 flex-1 truncate', !v && 'text-muted')}>{cur?.label || (v ? v : tr("اختر"))}</span>
+        <Icon name="chevronDown" size={16} className="shrink-0 text-muted" />
+      </button>
+      <select tabIndex={-1} aria-hidden="true" required={required} disabled={disabled} value={v} onChange={() => undefined} onInvalid={bind.onInvalid} onFocus={() => btn.current?.focus()}
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-px opacity-0">
+        {!cur && <option value={v}>{v}</option>}
+        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+      <OptionList anchor={btn} open={open} onClose={(f) => { setOpen(false); if (f) btn.current?.focus(); }} options={options} value={v} onPick={pick} label={label} />
+    </span>
   );
 }
 
@@ -175,17 +224,17 @@ type TextareaProps = TextareaHTMLAttributes<HTMLTextAreaElement> & { label: stri
 export function Textarea({ label, hint, error, required, className, ...rest }: TextareaProps) {
   return (
     <Field label={label} hint={hint} error={error} required={required} className={className}>
-      {(id, d, bind) => <textarea id={id} aria-describedby={d} aria-invalid={!!error || undefined} required={required} {...bind} className={cx(control, 'h-auto py-2.5 min-h-[88px] resize-y', error ? 'border-bad' : 'border-line')} {...rest} />}
+      {(id, d, bind) => <textarea id={id} aria-describedby={d} aria-invalid={!!error || undefined} required={required} {...bind} className={cx(control, 'h-auto py-2.5 min-h-[88px] resize-y', error ? 'border-bad' : 'border-control')} {...rest} />}
     </Field>
   );
 }
 
 export function Checkbox({ label, description, checked, onChange, disabled }: { label: string; description?: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (
-    <label className={cx('flex min-h-11 items-start gap-3 cursor-pointer select-none sm:min-h-0', disabled && 'opacity-60 cursor-default')}>
+    <label className={cx('flex min-h-11 items-start gap-3 cursor-pointer select-none sm:min-h-0', disabled && 'cursor-default')}>
       <input type="checkbox" className="mt-0.5 h-[18px] w-[18px] accent-accent shrink-0" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       <span className="flex flex-col">
-        <span className="font-medium">{label}</span>
+        <span className={cx('font-medium', disabled && 'text-muted')}>{label}</span>
         {description && <span className="text-[12px] text-muted">{description}</span>}
       </span>
     </label>
@@ -199,6 +248,8 @@ export function Checkbox({ label, description, checked, onChange, disabled }: { 
 export function validateForm(form: HTMLFormElement): boolean {
   if (form.checkValidity()) return true;
   const bad = form.querySelector<HTMLElement>(':invalid:not(fieldset)');
+  // الحقل الناقص داخل «خيارات إضافية» مطوية: تُفتح ليراه المستخدم
+  bad?.closest('details')?.setAttribute('open', '');
   bad?.focus();
   bad?.scrollIntoView?.({ block: 'center' });
   return false;
@@ -210,5 +261,40 @@ export function Form({ onSubmit, children, className }: { onSubmit: () => void; 
     <form noValidate className={className} onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); if (validateForm(e.currentTarget)) onSubmit(); }}>
       {children}
     </form>
+  );
+}
+
+/** حقول ثانوية مطوية في نموذج طويل. `summary` يذكر ما بداخلها حتى لا تختفي عن المستخدم */
+export function MoreFields({ title = tr("خيارات إضافية"), summary, open, children }: { title?: string; summary?: string; open?: boolean; children: ReactNode }) {
+  const [initial] = useState(!!open);
+  return (
+    <details open={initial} className="group rounded-xl border border-line">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl px-3.5 py-2 hover:bg-chip/50 [&::-webkit-details-marker]:hidden">
+        <span className="flex min-w-0 flex-1 flex-col"><span className="font-semibold">{title}</span>{summary && <span className="text-[12px] text-muted group-open:hidden">{summary}</span>}</span>
+        <Icon name="chevronDown" size={18} className="shrink-0 text-muted transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="flex flex-col gap-3 border-t border-line p-3.5">{children}</div>
+    </details>
+  );
+}
+
+/** اختيار أكثر من عنصر من قائمة قصيرة (أشخاص غالباً). الزر المختار بعلامة صح لا باللون وحده */
+export function ChipPicker({ label, hint, options, value, onChange, legend = true }: { label: string; hint?: string; options: { id: string; name: string }[]; value: string[]; onChange: (v: string[]) => void; legend?: boolean }) {
+  return (
+    <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
+      <legend className={legend ? 'mb-1.5 text-[13px] font-medium' : 'sr-only'}>{label}</legend>
+      <div className="flex flex-wrap gap-1.5">
+        {options.map((o) => {
+          const on = value.includes(o.id);
+          return (
+            <button key={o.id} type="button" aria-pressed={on} onClick={(e) => { onChange(on ? value.filter((x) => x !== o.id) : [...value, o.id]); e.currentTarget.dispatchEvent(new Event('input', { bubbles: true })); }}
+              className={cx('inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-[13px] transition-colors sm:h-8', on ? 'border-accent bg-accent-soft font-medium text-accent-fg' : 'border-line bg-surface text-fg hover:border-line-strong')}>
+              {on && <Icon name="check" size={14} strokeWidth={2.4} />}{o.name}
+            </button>
+          );
+        })}
+      </div>
+      {hint && <span className="text-[12px] text-muted">{hint}</span>}
+    </fieldset>
   );
 }

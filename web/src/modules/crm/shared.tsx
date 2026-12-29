@@ -18,7 +18,7 @@ export const CRM_KEYS = ['crm.clients', 'crm.client', 'crm.projects', 'crm.proje
 export const useCrmLookups = () => useApi<CrmLookups>('crm.lookups', {}, { staleTime: 5 * 60_000 });
 
 export function Money({ fils, className }: { fils: number; className?: string }) {
-  return <span className={cx('ltr inline-block num', fils < 0 && 'text-bad', className)}>{kwd(fils)}</span>;
+  return <span className={cx('ltr inline-block whitespace-nowrap num', fils < 0 && 'text-bad', className)}>{kwd(fils)}</span>;
 }
 
 const P_TONE: Record<ProjectView['status'], 'ok' | 'info' | 'warn' | 'neutral'> = { ongoing: 'info', on_hold: 'warn', completed: 'ok', cancelled: 'neutral' };

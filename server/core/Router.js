@@ -30,6 +30,7 @@ var Router = {
       'home.summary': { fn: Home.summary },
       'home.dashboard': { fn: Home.dashboard },
       'inbox.list': { fn: Home.inbox },
+      'inbox.get': { fn: Home.review },
       'inbox.decide': { fn: Home.decide },
       'notify.list': { fn: Notify.list },
       'notify.read': { fn: Notify.read },
@@ -132,15 +133,15 @@ function ModuleSchemas_() {
 /** الوحدات التي تقدّم بطاقات للرئيسية وعناصر لصندوق الموافقات. prefix: بادئة أنواع طلباتها */
 function ModuleProviders_() {
   return [
-    { key: 'attendance', prefix: 'att.', summary: Attendance.summary_, inbox: Attendance.inbox_, decide: Attendance.decide_, notify: Attendance.notify_, approvalActions: Attendance.approvalActions_, approvers: Attendance.approvers_ },
-    { key: 'hr', prefix: 'hr.', summary: Hr.summary_, inbox: Hr.inbox_, decide: Hr.decide_, notify: Hr.notify_, approvalActions: Hr.approvalActions_, approvers: Hr.approvers_ },
-    { key: 'custody', prefix: 'cus.', summary: Custody.summary_, inbox: Custody.inbox_, decide: Custody.decide_, offboard: Custody.offboardBlock_, notify: Custody.notify_, approvalActions: Custody.approvalActions_, approvers: Custody.approvers_ },
-    { key: 'tasks', prefix: 'tsk.', summary: Tasks.summary_, inbox: Tasks.inbox_, decide: Tasks.decide_, notify: Tasks.notify_, approvalActions: Tasks.approvalActions_, approvers: Tasks.approvers_ },
+    { key: 'attendance', prefix: 'att.', summary: Attendance.summary_, inbox: Attendance.inbox_, review: Attendance.review_, decide: Attendance.decide_, notify: Attendance.notify_, approvalActions: Attendance.approvalActions_, approvers: Attendance.approvers_ },
+    { key: 'hr', prefix: 'hr.', summary: Hr.summary_, inbox: Hr.inbox_, review: Hr.review_, mayDecide: Hr.mayDecide_, decide: Hr.decide_, notify: Hr.notify_, approvalActions: Hr.approvalActions_, approvers: Hr.approvers_ },
+    { key: 'custody', prefix: 'cus.', summary: Custody.summary_, inbox: Custody.inbox_, review: Custody.review_, decide: Custody.decide_, offboard: Custody.offboardBlock_, notify: Custody.notify_, approvalActions: Custody.approvalActions_, approvers: Custody.approvers_ },
+    { key: 'tasks', prefix: 'tsk.', summary: Tasks.summary_, inbox: Tasks.inbox_, review: Tasks.review_, decide: Tasks.decide_, notify: Tasks.notify_, approvalActions: Tasks.approvalActions_, approvers: Tasks.approvers_ },
     { key: 'crm', prefix: 'crm.', summary: Crm.summary_, notify: Crm.notify_ },
     { key: 'correspondence', prefix: 'cor.', summary: Correspondence.summary_, notify: Correspondence.notify_ },
     { key: 'lines', prefix: 'lin.', offboard: Lines.offboardBlock_, notify: Lines.notify_ },
     // السلسلة الإجرائية: مراحلها في صندوق كل مسؤول ولو لم يكن له دور في الوحدة المضيفة
-    { key: 'workflow', prefix: 'wf.', always: true, inbox: Workflow.inbox_, decide: Workflow.decide_, notify: Workflow.notify_, approvers: Workflow.approvers_ },
+    { key: 'workflow', prefix: 'wf.', always: true, inbox: Workflow.inbox_, review: Workflow.review_, decide: Workflow.decide_, notify: Workflow.notify_, approvers: Workflow.approvers_ },
     // يستقبل بيانات التواصل من استيراد المنصات في الذاكرة (المنصات لا تحفظها)
     { key: 'subscribers', prefix: 'sub.', platformContacts: Subscribers.onPlatformImport_ }
   ];
@@ -152,7 +153,7 @@ function ModuleProviders_() {
  */
 function WorkflowHosts_() {
   return {
-    correspondence: { module: 'correspondence', label: 'المستندات', entity_: Correspondence.wfEntity_, onEvent_: Correspondence.onWorkflow_, link_: Correspondence.wfLink_,
+    correspondence: { module: 'correspondence', label: 'المستندات', entity_: Correspondence.wfEntity_, review_: Correspondence.wfReview_, onEvent_: Correspondence.onWorkflow_, link_: Correspondence.wfLink_,
       conditionFields_: Correspondence.conditionFields_, simEntity_: Correspondence.simEntity_, sign_: Correspondence.wfSign_ },
     'hr.leave': Hr.wfLeave_(),
     'hr.overtime': Hr.wfOvertime_(),

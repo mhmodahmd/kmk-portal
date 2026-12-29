@@ -1,3 +1,5 @@
+import type { ChainView } from '../modules/correspondence/types';
+
 export type Roles = Record<string, string>;
 
 export interface User {
@@ -65,6 +67,9 @@ export interface InboxItem {
   needsNoteOnReject?: boolean;
   /** يُقرَّر من صفحة السجل فقط (مثل مرحلة توقيع) */
   linkOnly?: boolean;
+  /** صفحة المستند نفسه، حيث يُقرأ ويُقرر فيه */
+  page?: string;
+  overdue?: boolean;
   module: string;
   moduleLabel: string;
   title: string;
@@ -76,6 +81,31 @@ export interface InboxItem {
   approveLabel?: string;
   rejectLabel?: string;
   link?: string;
+}
+
+// ───────── صفحة القرار (inbox.get، والعنصر review في wf.get و cus.sign.view) ─────────
+export type ReviewActionId = 'approve' | 'return' | 'reject' | 'ask' | 'forward';
+/** effect ماذا يحدث بعد القرار، blocked سبب تعذّره الآن، then الصفحة التالية بعد حفظه، noNote لا تُحفظ معه ملاحظة */
+export interface ReviewAction { id: ReviewActionId; label: string; effect: string; blocked: string; then?: string; noNote?: boolean }
+export interface ReviewFile { id: string; fileName: string; mimeType: string; fileSize?: number }
+export interface ReviewCustody {
+  id: string; available: number; spent: number; remaining: number; percent: number;
+  categories: { name: string; amount: number; count: number }[];
+  items: { id: string; entryType: 'expense' | 'receipt'; entryLabel: string; date: string; category: string; project: string; description: string; amount: number; vendor: string; invoiceNo: string; noAttachmentReason: string; reviewNote: string; attachments: ReviewFile[] }[];
+  vouchers: { id: string; label: string; amount: number; statusLabel: string; reason: string; attachments: ReviewFile[] }[];
+}
+/** ما يحتاجه صاحب القرار في أي طلب، بالشكل نفسه لكل الأنواع (Home.review في الخادم) */
+export interface Review {
+  kind: string; refId: string; typeLabel: string; title: string; status: string; overdue: boolean; onBehalfOf: string;
+  who: { name: string; jobTitle: string; department: string } | null; createdAt: string;
+  highlights: { k: string; v: string; tone?: 'ok' | 'warn' | 'bad' | 'accent' | '' }[];
+  facts: { k: string; v: string }[];
+  reasonLabel: string; reason: string;
+  files: ReviewFile[]; fileVia: { action: string; payload: Record<string, unknown> } | null;
+  steps: TlStep[]; start: { by: string; at: string } | null; chain: ChainView | null;
+  actions: ReviewAction[];
+  settle: { methods: { id: string; label: string }[]; pays: { id: string; label: string }[] } | null;
+  custody: ReviewCustody | null; link: { to: string; label: string } | null; signLink: string;
 }
 
 export interface AuditRow {

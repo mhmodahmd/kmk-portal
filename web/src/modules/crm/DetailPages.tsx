@@ -1,17 +1,16 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { tr } from '../../lib/i18n';
-import { ApiError } from '../../lib/api';
 import { useAction, useApi } from '../../lib/useApi';
 import { dmy } from '../../lib/format';
 import { Badge, Card, CardHeader, ErrorBox, Loader, DangerZone } from '../../ui/Display';
 import { Button } from '../../ui/Button';
 import { Facts } from '../../ui/Controls';
 import { ReasonDialog } from '../../ui/Decide';
-import { Dialog, useToast } from '../../ui/Overlay';
+import { Dialog } from '../../ui/Overlay';
+import { useOpenFile } from '../../ui/FileViewer';
 import { Icon } from '../../ui/Icon';
 import { cx } from '../../ui/cx';
-import { openFile } from '../custody/files';
 import { QuickTaskButton, TaskRow } from '../tasks/shared';
 import type { TaskView } from '../tasks/types';
 import { useAuth } from '../../app/auth';
@@ -24,7 +23,7 @@ import {
 import type { ClientDetail, ContactView, LinkView, PaymentView, ProjectDetail, ProposalView } from './types';
 
 function Links({ items, canEdit, onAdd }: { items: LinkView[]; canEdit: boolean; onAdd: () => void }) {
-  const toast = useToast();
+  const openFile = useOpenFile();
   const del = useAction('crm.link.remove', { invalidate: CRM_KEYS, success: tr("حُذف") });
   return (
     <Card padded={false}>
@@ -33,7 +32,7 @@ function Links({ items, canEdit, onAdd }: { items: LinkView[]; canEdit: boolean;
         <div key={l.id} className="flex items-center gap-3 border-t border-line px-5 py-2.5">
           {l.hasFile ? (
             <button type="button" className="inline-flex min-w-0 flex-1 items-center gap-2 text-start text-accent-fg cursor-pointer"
-              onClick={() => openFile('crm.link.content', { id: l.id }).catch((e) => toast(e instanceof ApiError ? e.message : tr("تعذّر فتح الملف."), 'bad'))}>
+              onClick={() => openFile('crm.link.content', { id: l.id })}>
               <Icon name="file" size={16} /><span className="truncate">{l.title}</span>
             </button>
           ) : (

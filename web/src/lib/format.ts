@@ -1,5 +1,5 @@
 /** التنسيقات المحلية (docs/02 §10): أرقام إنجليزية، تاريخ dd/mm/yyyy، وقت 12 ساعة، توقيت الكويت. */
-import { IS_EN } from './i18n';
+import { IS_EN, tr } from './i18n';
 
 const TZ = 'Asia/Kuwait';
 
@@ -160,4 +160,13 @@ export function daysWord(n: number) {
 export function weekdayName(ds: string) {
   const [y, m, d] = ds.split('-').map(Number);
   return DAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+}
+
+/** فلوس ← "1,234.500 د.ك" */
+export function kwd(fils: number, currency = true) {
+  const f = Math.round(fils || 0);
+  const sign = f < 0 ? '-' : '';
+  const a = Math.abs(f);
+  const s = Math.floor(a / 1000).toLocaleString('en-US') + '.' + String(a % 1000).padStart(3, '0');
+  return sign + s + (currency ? ' ' + tr("د.ك") : '');
 }

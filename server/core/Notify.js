@@ -208,7 +208,7 @@ var Notify = {
         if (it.refId !== entityId) return;
         out.push({
           userId: u.id, kind: 'approval', module: provider.key, title: 'بانتظار قرارك: ' + it.moduleLabel,
-          detail: it.title + (it.who ? ' · ' + it.who : ''), link: it.link || '/inbox',
+          detail: it.title + (it.who ? ' · ' + it.who : ''), link: it.page || '/inbox/' + it.kind + '/' + it.refId,
           refKey: 'inbox:' + it.id + ':' + (it.createdAt || '') + ':' + (it.status || '')
         });
       });

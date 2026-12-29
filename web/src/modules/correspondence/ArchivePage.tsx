@@ -17,7 +17,8 @@ import { Checkbox, Select, TextInput, Textarea } from '../../ui/Field';
 import { Dialog } from '../../ui/Overlay';
 import { Icon } from '../../ui/Icon';
 import { cx } from '../../ui/cx';
-import { DOC_MAX, filePayload, openFile } from '../custody/files';
+import { DOC_MAX, filePayload } from '../custody/files';
+import { FileFrame } from '../../ui/FileViewer';
 import { LetterLine, useCorLookups } from './shared';
 import type { LetterView } from './types';
 
@@ -184,12 +185,14 @@ function ReviewDialog({ row, onClose }: { row: ArchiveRow; onClose: () => void }
   const [f, setF] = useState({ typeId: row.typeId, subject: row.subject, date: row.date, party: row.party, originalNo: row.originalNo, category: row.category, summary: row.summary });
   const [error, setError] = useState('');
   const save = useAction('cor.archive.review', { invalidate: KEYS, success: tr("اعتُمدت الأرشفة"), silentError: true, onSuccess: onClose });
-  const open = () => doc.data?.main && openFile('cor.file.content', { id: doc.data.main.id }).catch((e) => setError(e instanceof Error ? e.message : tr("تعذّر فتح الملف.")));
+  const [show, setShow] = useState(false);
+  const main = doc.data?.main;
   return (
     <Dialog open onClose={onClose} wide title={tr("تدقيق {0}", row.number)} onSubmit={() => { setError(''); save.mutate({ id: row.id, ...f }, { onError: (e) => setError(e.message) }); }}
       footer={<><Button type="submit" variant="primary" className="flex-1" loading={save.isPending}>{row.reviewStatus === 'pending' ? tr("حفظ واعتماد") : tr("حفظ")}</Button><Button variant="ghost" onClick={onClose}>{tr("تراجع")}</Button></>}>
       <div className="flex flex-col gap-3">
-        <Button variant="secondary" icon="eye" className="self-start" disabled={!doc.data?.main} onClick={open}>{tr("فتح الملف للمراجعة")}</Button>
+        <Button variant="secondary" icon="eye" className="self-start" disabled={!main} aria-expanded={show} onClick={() => setShow(!show)}>{show ? tr("إخفاء الملف") : tr("فتح الملف للمراجعة")}</Button>
+        {show && main && <FileFrame action="cor.file.content" payload={{ id: main.id }} className="h-[44dvh]" />}
         <div className="grid gap-3 sm:grid-cols-2">
           <Select label={tr("نوع المستند")} value={f.typeId} onChange={(e) => setF({ ...f, typeId: e.target.value })} options={(lk.data?.types || []).map((t) => ({ value: t.id, label: t.name }))} />
           <TextInput label={tr("تاريخ المستند")} type="date" ltr required value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} />

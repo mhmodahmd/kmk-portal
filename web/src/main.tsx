@@ -16,7 +16,7 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       gcTime: 1000 * 60 * 60 * 24, // نحتفظ بآخر بيانات يوماً لعرضها فوراً عند الفتح
-      retry: (count, err) => count < 2 && !(err instanceof ApiError && ['FORBIDDEN', 'SESSION_EXPIRED', 'BAD_REQUEST', 'NO_EMPLOYEE', 'NOT_FOUND'].includes(err.code)),
+      retry: (count, err) => count < 2 && !(err instanceof ApiError && ['FORBIDDEN', 'SESSION_EXPIRED', 'BAD_REQUEST', 'NO_EMPLOYEE', 'NOT_FOUND', 'NOT_WAITING'].includes(err.code)),
       refetchOnWindowFocus: true
     }
   }
@@ -24,8 +24,8 @@ const queryClient = new QueryClient({
 
 let storage: Storage | undefined;
 try { storage = window.localStorage; } catch { storage = undefined; }
-// جوالات المشتركين تظهر كاملة، فلا تُحفظ قوائمهم وصفحاتهم على الجهاز
-const NOT_STORED = ['sub.list', 'sub.get', 'sub.followup'];
+// لا تُحفظ على الجهاز: قوائم المشتركين (جوالاتهم تظهر كاملة)، وتفاصيل طلبات الموظفين وملفاتهم
+const NOT_STORED = ['sub.list', 'sub.get', 'sub.followup', 'inbox.get', 'wf.get', 'file'];
 const persister = createSyncStoragePersister({ storage, key: 'kmk.cache' });
 
 createRoot(document.getElementById('root')!).render(

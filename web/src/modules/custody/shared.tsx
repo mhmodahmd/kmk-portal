@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { tr } from '../../lib/i18n';
 import { useAuth } from '../../app/auth';
 import { useAction, useApi } from '../../lib/useApi';
-import { dmy, formatDateTime } from '../../lib/format';
+import { dmy, formatDateTime, kwd } from '../../lib/format';
 import { Badge } from '../../ui/Display';
 import { Button } from '../../ui/Button';
 import { Checkbox, Select, TextInput, Textarea } from '../../ui/Field';
@@ -17,14 +17,7 @@ import { RequestSteps } from '../../ui/Timeline';
 
 type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'neutral';
 
-/** فلوس ← "1,234.500 د.ك" */
-export function kwd(fils: number, currency = true) {
-  const f = Math.round(fils || 0);
-  const sign = f < 0 ? '-' : '';
-  const a = Math.abs(f);
-  const s = Math.floor(a / 1000).toLocaleString('en-US') + '.' + String(a % 1000).padStart(3, '0');
-  return sign + s + (currency ? ' ' + tr("د.ك") : '');
-}
+export { kwd };
 
 /** فلوس ← نص للحقل: "12.5" */
 export const toInput = (fils: number) => (fils ? String(fils / 1000) : '');

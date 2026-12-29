@@ -1,5 +1,4 @@
 /** رفع الملفات وعرضها (المرفقات والنسخ الموقّعة) */
-import { api, ApiError } from '../../lib/api';
 import { tr } from '../../lib/i18n';
 
 export const ACCEPT = 'image/*,application/pdf';
@@ -46,19 +45,4 @@ export async function filePayload(file: File, max = MAX) {
   const s = await shrink(file);
   if (s.blob.size > max) throw new Error(max === DOC_MAX ? tr("حجم الملف يتجاوز 25 ميجابايت.") : tr("حجم الملف يتجاوز 10 ميجابايت."));
   return { fileName: s.name, mimeType: s.type, data: await readB64(s.blob) };
-}
-
-/** يعرض ملفاً من الخادم في نافذة جديدة (تُفتح فوراً حتى لا يمنعها المتصفح) */
-export async function openFile(action: string, payload: Record<string, unknown>, fallbackUrl?: string) {
-  const w = window.open('', '_blank');
-  try {
-    const r = await api<{ fileName: string; mimeType: string; data: string }>(action, payload);
-    const bytes = Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0));
-    const url = URL.createObjectURL(new Blob([bytes], { type: r.mimeType }));
-    if (w) w.location.href = url; else window.location.href = url;
-  } catch (e) {
-    if (fallbackUrl && e instanceof ApiError && (e.code === 'FILE_UNAVAILABLE' || e.code === 'NO_DRIVE')) { if (w) w.location.href = fallbackUrl; return; }
-    w?.close();
-    throw e;
-  }
 }

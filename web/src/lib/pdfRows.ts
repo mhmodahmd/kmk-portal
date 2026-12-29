@@ -2,15 +2,14 @@
  * سطور ملف PDF نصي في المتصفح: لكل سطر مرئي خلاياه من اليسار إلى اليمين، وتُفسَّر في الخادم (فاتورة زين مثلاً).
  * pdf.js تُحمَّل عند الحاجة فقط. الملف المصوَّر (بلا نص) يعود فارغاً.
  */
+import { openPdf } from './pdf';
+
 const MAX_PAGES = 100;
 /** فرق ارتفاع يُعد معه النصّان في سطر واحد (بوحدات الصفحة) */
 const SAME_LINE = 3;
 
 export async function readPdfRows(file: File): Promise<string[][]> {
-  const pdfjs = await import('pdfjs-dist');
-  const { default: workerUrl } = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
-  pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
-  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+  const task = await openPdf(new Uint8Array(await file.arrayBuffer()));
   try {
     const doc = await task.promise;
     const rows: string[][] = [];

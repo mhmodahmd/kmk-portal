@@ -15,10 +15,11 @@ import { cx } from '../../ui/cx';
 import { COR_KEYS } from './shared';
 import type { AssigneeType, ChainSummary, ChainView, CondField, CondOp, LetterDetail, StepKind, StepMode, StepStatus, WfLookups, WfRule, WfSimulation, WfTemplate, WfVersion } from './types';
 import { useCorLookups } from './shared';
-import { Timeline } from '../../ui/Timeline';
+import { Timeline, chainSteps } from '../../ui/Timeline';
 import { SignDialog } from './Sign';
 
-const KEYS = [...COR_KEYS, 'notify.list', 'wf.get', 'hr.me', 'hr.team', 'hr.leave.list', 'hr.ot.list', 'att.correction.mine', 'att.correction.list', 'att.today', 'tsk.get', 'tsk.list', 'tsk.dashboard', 'cus.get', 'cus.list', 'cus.home', 'cus.voucher.list', 'cus.request.list'];
+/** ما يُعاد تحميله بعد أي قرار في سلسلة */
+export const CHAIN_KEYS = [...COR_KEYS, 'notify.list', 'wf.get', 'hr.me', 'hr.team', 'hr.leave.list', 'hr.ot.list', 'att.correction.mine', 'att.correction.list', 'att.today', 'tsk.get', 'tsk.list', 'tsk.dashboard', 'cus.get', 'cus.list', 'cus.home', 'cus.voucher.list', 'cus.request.list'];
 
 const DOT: Record<StepStatus, string> = {
   pending: 'bg-chip border border-line', current: 'bg-accent', done: 'bg-ok', rejected: 'bg-bad', returned: 'bg-warn', skipped: 'bg-chip', cancelled: 'bg-chip'
@@ -46,7 +47,8 @@ type ActKind = 'approve' | 'reject' | 'return' | 'ask' | 'answer' | 'forward' | 
 /** ما تحتاجه بطاقة السلسلة: المستند يمرّر LetterDetail، وطلبات الوحدات تمرّر السلسلة وحدها */
 type ChainHost = { workflow: ChainView | null; submit: LetterDetail['submit']; signatures: LetterDetail['signatures']; letter: { id: string } };
 
-export function ChainCard({ d }: { d: ChainHost }) {
+/** brief: القرار والمراحل معروضة فوقها في صفحة القرار، فيبقى اسم السلسلة وسجلها */
+export function ChainCard({ d, brief }: { d: ChainHost; brief?: boolean }) {
   const wf = d.workflow;
   const [act, setAct] = useState<ActKind | null>(null);
   const [showLog, setShowLog] = useState(false);
@@ -63,24 +65,20 @@ export function ChainCard({ d }: { d: ChainHost }) {
         </span>
         <Badge tone={CHAIN_TONE[wf.status]}>{wf.statusLabel}</Badge>
       </div>
-      <div className="px-5 py-4">
-        <Timeline start={{ by: wf.startedByName, at: wf.startedAt }} steps={wf.steps.map((s) => ({
-          key: s.id, name: s.name, status: s.status, kindLabel: s.kindLabel, assignees: s.assignees.map((a) => a.name + (a.done ? ' ✓' : '')),
-          actorName: s.actedByName, at: s.endedAt, note: s.note, dueAt: s.dueAt, overdue: s.overdue, parallel: s.parallel, fallback: s.fallback, asking: s.asking,
-          progress: s.need > 1 ? tr("{0} من {1} موافقات", s.approvals, s.need) : ''
-        }))} />
-      </div>
+      {brief ? <div className="h-4" /> : <div className="px-5 py-4">
+        <Timeline start={{ by: wf.startedByName, at: wf.startedAt }} steps={chainSteps(wf)} />
+      </div>}
       {cur?.asking && <div className="mx-5 mb-3 rounded-lg bg-warn-bg px-3 py-2.5 text-[13px] text-warn">{tr("المرحلة بانتظار إيضاح من منشئ المستند.")}</div>}
-      {cur?.onBehalfOfName && wf.can.act && <div className="mx-5 mb-3 rounded-lg bg-accent-soft px-3 py-2.5 text-[13px]">{tr("تقرر في هذه المرحلة نيابةً عن {0} بالتفويض.", cur.onBehalfOfName)}</div>}
+      {cur?.onBehalfOfName && wf.can.act && !brief && <div className="mx-5 mb-3 rounded-lg bg-accent-soft px-3 py-2.5 text-[13px]">{tr("تقرر في هذه المرحلة نيابةً عن {0} بالتفويض.", cur.onBehalfOfName)}</div>}
       {d.submit?.resubmit && <div className="mx-5 mb-3"><SubmitCard d={d} inline /></div>}
-      {(wf.can.act || wf.can.answer || wf.can.cancel || wf.can.reassign) && (
+      {(brief ? wf.can.cancel || wf.can.reassign : wf.can.act || wf.can.answer || wf.can.cancel || wf.can.reassign) && (
         <div className="flex flex-wrap gap-2 border-t border-line px-5 py-3">
-          {wf.can.sign && <Button variant="primary" icon="edit" onClick={() => setSigning(true)}>{tr("توقيع")}</Button>}
-          {wf.can.act && cur?.kind !== 'sign' && <Button variant="primary" icon="check" onClick={() => setAct('approve')}>{approveLabel}</Button>}
-          {wf.can.act && <Button variant="secondary" onClick={() => setAct('return')}>{tr("إعادة للتعديل")}</Button>}
-          {wf.can.act && <Button variant="secondary" icon="user" onClick={() => setAct('forward')}>{tr("إحالة")}</Button>}
-          {wf.can.ask && <Button variant="ghost" icon="chat" onClick={() => setAct('ask')}>{tr("طلب استيضاح")}</Button>}
-          {wf.can.act && <Button variant="ghost" icon="x" onClick={() => setAct('reject')}>{tr("رفض")}</Button>}
+          {wf.can.sign && !brief && <Button variant="primary" icon="edit" onClick={() => setSigning(true)}>{tr("توقيع")}</Button>}
+          {wf.can.act && !brief && cur?.kind !== 'sign' && <Button variant="primary" icon="check" onClick={() => setAct('approve')}>{approveLabel}</Button>}
+          {wf.can.act && !brief && <Button variant="secondary" onClick={() => setAct('return')}>{tr("إعادة للتعديل")}</Button>}
+          {wf.can.act && !brief && <Button variant="secondary" icon="user" onClick={() => setAct('forward')}>{tr("إحالة")}</Button>}
+          {wf.can.ask && !brief && <Button variant="ghost" icon="chat" onClick={() => setAct('ask')}>{tr("طلب استيضاح")}</Button>}
+          {wf.can.act && !brief && <Button variant="ghost" icon="x" onClick={() => setAct('reject')}>{tr("رفض")}</Button>}
           {wf.can.answer && <Button variant="primary" icon="chat" onClick={() => setAct('answer')}>{tr("الرد على الاستيضاح")}</Button>}
           {wf.can.reassign && <Button variant="ghost" icon="refresh" onClick={() => setAct('reassign')}>{tr("إعادة إسناد")}</Button>}
           {wf.can.cancel && <Button variant="ghost" icon="trash" onClick={() => setAct('cancel')}>{tr("إلغاء السلسلة")}</Button>}
@@ -130,7 +128,7 @@ const ACT_TEXT: Record<ActKind, { title: string; label: string; confirm: string;
   cancel: { title: tr("إلغاء السلسلة"), label: tr("سبب الإلغاء"), confirm: tr("إلغاء السلسلة"), required: true, hint: tr("يعود المستند مسودة ويمكن إرساله في سلسلة جديدة.") }
 };
 
-function ActDialog({ kind, wf, approveLabel, onClose }: { kind: ActKind; wf: ChainView; approveLabel: string; onClose: () => void }) {
+export function ActDialog({ kind, wf, approveLabel, onClose, onDone }: { kind: ActKind; wf: ChainView; approveLabel: string; onClose: () => void; onDone?: () => void }) {
   const lk = useApi<WfLookups>('wf.lookups', { module: 'correspondence' }, { staleTime: 5 * 60_000 });
   const people = lk.data?.people || [];
   const [note, setNote] = useState('');
@@ -138,7 +136,7 @@ function ActDialog({ kind, wf, approveLabel, onClose }: { kind: ActKind; wf: Cha
   const [error, setError] = useState('');
   const route = kind === 'cancel' ? 'wf.cancel' : kind === 'reassign' ? 'wf.reassign' : 'wf.act';
   const done = kind === 'approve' ? tr("سُجّل القرار") : kind === 'cancel' ? tr("أُلغيت السلسلة") : tr("تم");
-  const run = useAction<Record<string, unknown>>(route, { invalidate: KEYS, silentError: true, success: done, onSuccess: onClose });
+  const run = useAction<Record<string, unknown>>(route, { invalidate: CHAIN_KEYS, silentError: true, success: done, onSuccess: onDone || onClose });
   const T = ACT_TEXT[kind];
   const needsTo = kind === 'forward' || kind === 'reassign';
   const holders = wf.steps.find((s) => s.status === 'current')?.assignees.map((a) => a.id) || [];
@@ -170,7 +168,7 @@ function SubmitCard({ d, inline }: { d: ChainHost; inline?: boolean }) {
   const [tpl, setTpl] = useState(s.defaultTemplateId || s.templates[0]?.id || '');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
-  const run = useAction<Record<string, unknown>>('cor.submit', { invalidate: KEYS, silentError: true, success: s.resubmit ? tr("أُعيد إرساله للسلسلة") : tr("أُرسل للسلسلة"), onSuccess: () => setOpen(false) });
+  const run = useAction<Record<string, unknown>>('cor.submit', { invalidate: CHAIN_KEYS, silentError: true, success: s.resubmit ? tr("أُعيد إرساله للسلسلة") : tr("أُرسل للسلسلة"), onSuccess: () => setOpen(false) });
   if (!s.resubmit && !s.templates.length) return inline ? null : (
     <Card><p className="m-0 text-[13px] text-muted">{tr("لا توجد سلاسل إجرائية بعد. يضيفها مدير المستندات من الإعدادات.")}</p></Card>
   );

@@ -5,6 +5,7 @@
  */
 import { api, ApiError } from '../../lib/api';
 import { tr } from '../../lib/i18n';
+import { openPdf } from '../../lib/pdf';
 import type { ExpenseView } from './types';
 
 export interface AttachmentPage {
@@ -22,10 +23,7 @@ const PDF_MAX_PAGES = 20;
 const PDF_WIDTH = 1240; // ≈ A4 بدقة 150 نقطة/بوصة
 
 async function pdfToImages(bytes: Uint8Array): Promise<string[]> {
-  const pdfjs = await import('pdfjs-dist');
-  const { default: workerUrl } = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
-  pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
-  const task = pdfjs.getDocument({ data: bytes });
+  const task = await openPdf(bytes);
   const doc = await task.promise;
   const out: string[] = [];
   for (let i = 1; i <= Math.min(doc.numPages, PDF_MAX_PAGES); i++) {

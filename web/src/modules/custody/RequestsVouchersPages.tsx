@@ -1,6 +1,6 @@
 import { RequestSteps } from '../../ui/Timeline';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { tr } from '../../lib/i18n';
 import { useAction, useApi } from '../../lib/useApi';
 import { relativeTime } from '../../lib/format';
@@ -9,9 +9,10 @@ import { Button } from '../../ui/Button';
 import { DataTable, Pager, SearchBox, Segmented, useTable } from '../../ui/Controls';
 import { ReasonDialog } from '../../ui/Decide';
 import { Dialog, useToast } from '../../ui/Overlay';
+import { useOpenFile } from '../../ui/FileViewer';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
-import { ACCEPT, filePayload, openFile } from './files';
+import { ACCEPT, filePayload } from './files';
 import { Icon } from '../../ui/Icon';
 import { useAuth } from '../../app/auth';
 import { Money, OpenCustodyDialog, SignActions, V_TONE, VoucherFormDialog, dateLabel, kwd, useCustodyRole, useLookups } from './shared';
@@ -80,7 +81,9 @@ export function VouchersPage() {
   const [search, setSearch] = useState('');
   const [form, setForm] = useState<'' | 'request' | 'create'>('');
   const [acting, setActing] = useState<{ v: VoucherView; kind: 'reject' | 'cancel' } | null>(null);
-  const [signingId, setSigningId] = useState('');
+  // من صفحة القرار (?sign=): اعتمد المحاسب السند هناك، فتُفتح نافذة رابط المدير مباشرة
+  const [params, setParams] = useSearchParams();
+  const [signingId, setSigningId] = useState(params.get('sign') || '');
   const lk = useLookups();
   const q = useApi<VoucherView[]>('cus.voucher.list', {});
   const inv = { invalidate: ['cus.voucher.list', 'cus.home'] };
@@ -100,7 +103,7 @@ export function VouchersPage() {
     catch (e) { toast(e instanceof Error ? e.message : tr("تعذّر رفع الملف."), 'bad'); }
     finally { setUploading(''); }
   };
-  const view = (id: string) => openFile('cus.attachment.content', { id }).catch((e) => toast(e instanceof Error ? e.message : tr("تعذّر فتح الملف."), 'bad'));
+  const openFile = useOpenFile();
   const rows = useMemo(() => (q.data || []).filter((v) => (!type || v.type === type) && (!search || (v.number + ' ' + v.partyName + ' ' + v.reason).includes(search.trim()))), [q.data, type, search]);
   const t = useTable(rows, { sort: { key: 'date', dir: 'desc' } });
   if (q.isError) return <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />;
@@ -127,7 +130,7 @@ export function VouchersPage() {
                   {v.attachments.length > 0 && (
                     <div className="mt-1 flex flex-wrap gap-1">
                       {v.attachments.map((a) => (
-                        <button key={a.id} type="button" onClick={() => view(a.id)} title={a.fileName}
+                        <button key={a.id} type="button" onClick={() => openFile('cus.attachment.content', { id: a.id })} title={a.fileName}
                           className="inline-flex max-w-[180px] items-center gap-1 rounded-md bg-chip px-2 py-0.5 text-[12px] cursor-pointer hover:text-accent-fg">
                           <Icon name="file" size={12} className="shrink-0" /><span className="truncate">{a.fileName}</span>
                         </button>
@@ -161,7 +164,7 @@ export function VouchersPage() {
         )}
       </Card>
       <VoucherFormDialog open={!!form} request={form === 'request'} onClose={() => setForm('')} />
-      <Dialog open={!!signing} onClose={() => setSigningId('')} title={tr("اعتماد المدير")}>
+      <Dialog open={!!signing} onClose={() => { setSigningId(''); if (params.has('sign')) setParams({}, { replace: true }); }} title={tr("اعتماد المدير")}>
         {signing && (
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-0.5 rounded-lg bg-chip px-3 py-2.5">

@@ -11,9 +11,11 @@ import { Facts } from '../../ui/Controls';
 import { Select, TextInput, Textarea } from '../../ui/Field';
 import { ReasonDialog } from '../../ui/Decide';
 import { Dialog, useToast } from '../../ui/Overlay';
+import { useOpenFile } from '../../ui/FileViewer';
 import { Icon } from '../../ui/Icon';
 import { cx } from '../../ui/cx';
-import { DOC_ACCEPT, openFile } from '../custody/files';
+import { DOC_ACCEPT } from '../custody/files';
+import { downloadFile } from '../../lib/files';
 import { AttachButton, COR_KEYS, ConfBadge, DirectionMark, LetterDialog, LetterLine, StatusBadge, fieldDraft, linkTo, shortFileName, uploadLetterFiles, useCorLookups } from './shared';
 import type { DocVersion, LetterDetail, LetterFile, LetterStatus } from './types';
 import { ChainCard } from './Chain';
@@ -23,7 +25,7 @@ export default function LetterDetailPage() {
   const q = useApi<LetterDetail>('cor.get', { id });
   const lk = useCorLookups();
   const nav = useNavigate();
-  const toast = useToast();
+  const openFile = useOpenFile();
   const [editing, setEditing] = useState(false);
   const [replying, setReplying] = useState(false);
   const [forwarding, setForwarding] = useState(false);
@@ -41,7 +43,7 @@ export default function LetterDetailPage() {
   const L = lk.data;
   // صاحب المرحلة قد لا يملك دوراً في المستندات (فلا تصله cor.lookups)
   const drive = q.data.drive;
-  const view = (fid: string, preview?: boolean) => openFile('cor.file.content', { id: fid, preview: preview || undefined }).catch((e) => toast(e instanceof ApiError ? e.message : tr("تعذّر فتح الملف."), 'bad'));
+  const view = (fid: string, preview?: boolean) => openFile('cor.file.content', { id: fid, preview: preview || undefined });
   const link = linkTo(l);
   const internal = l.direction === 'internal';
   // أزرار الحالة حسب الاتجاه والحالة الحالية
@@ -199,13 +201,14 @@ function ForwardDialog({ open, onClose, letterId, current, people }: { open: boo
 /** صف ملف: فتح، ومعاينة PDF لملفات Office، والحذف لمن يملكه */
 function FileRow({ f, number, onOpen, onDelete, meta }: { f: LetterFile; number: string; onOpen: (id: string, preview?: boolean) => void; onDelete?: () => void; meta?: string }) {
   const office = !f.isImage && !f.isPdf;
+  const toast = useToast();
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-5 py-2.5">
       <button type="button" className="inline-flex min-w-0 flex-1 basis-40 items-center gap-2 text-start text-accent-fg cursor-pointer"
         onClick={() => onOpen(f.id, office && f.hasPreview)} title={office && f.hasPreview ? tr("معاينة PDF") : undefined}>
         <Icon name={f.isImage || (office && f.hasPreview) ? 'eye' : 'file'} size={16} /><span className="truncate">{shortFileName(f.fileName, number)}</span>
       </button>
-      {office && <button type="button" className="inline-flex items-center gap-1 text-[12px] text-muted hover:text-fg cursor-pointer" onClick={() => onOpen(f.id)}><Icon name="download" size={14} />{tr("الأصل")}</button>}
+      {office && <button type="button" className="inline-flex items-center gap-1 text-[12px] text-muted hover:text-fg cursor-pointer" onClick={() => downloadFile('cor.file.content', { id: f.id }).catch((e) => toast(e instanceof ApiError ? e.message : tr("تعذّر تنزيل الملف."), 'bad'))}><Icon name="download" size={14} />{tr("الأصل")}</button>}
       <span className="num text-[12px] text-muted">{meta || f.uploadedByName}</span>
       {onDelete && <button type="button" aria-label={tr("حذف المرفق")} className="text-muted hover:text-bad cursor-pointer" onClick={onDelete}><Icon name="x" size={14} /></button>}
     </div>

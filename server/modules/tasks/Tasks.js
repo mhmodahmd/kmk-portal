@@ -677,8 +677,16 @@ var Tasks = {
           id: t.id, number: t.number, title: t.title, createdBy: t.assigneeId, parties: { assigner: t.createdBy }, version: 0, moduleLabel: 'مراجعة مهمة',
           facts: [{ k: 'المسؤول', v: v.assigneeName }, { k: 'أسندها', v: v.createdByName }, { k: 'الموعد', v: t.dueDate ? dmy_(t.dueDate) : '—' }]
             .concat(v.checklistTotal ? [{ k: 'القائمة الفرعية', v: v.checklistDone + '/' + v.checklistTotal }] : []).concat(v.projectName ? [{ k: 'المشروع', v: v.projectName }] : []),
-          values: { $dept: emp ? emp.departmentId || '' : '', 'tsk.review:priority': t.priority || 'normal' }
+          values: { $dept: emp ? emp.departmentId || '' : '', 'tsk.review:priority': t.priority || 'normal' },
+          files: Tasks.wfFiles_(t.id)
         };
+      },
+      review_: Tasks.taskReview_,
+      /** ملف من ملفات المهمة لمن هي في سلسلته (بعد تحقق المحرك من حق الاطلاع) */
+      file_: function (id, fileId) {
+        var f = Db.get('tasks', 'TaskFiles', fileId);
+        if (!f || f.taskId !== id) throw appError('المرفق غير موجود.', 'NOT_FOUND');
+        return Files.content_(f.driveFileId, f.fileName, f.mimeType);
       },
       conditionFields_: function () {
         return [
@@ -729,6 +737,33 @@ var Tasks = {
         approveLabel: 'اعتماد الإنجاز', rejectLabel: 'إعادتها للعمل', link: '/tasks/' + t.id
       };
     });
+  },
+
+  /** ما يحتاجه القرار في مراجعة مهمة: موعدها، وقائمتها الفرعية، وملفاتها */
+  taskReview_: function (ctx, id) {
+    var t = Db.get('tasks', 'Tasks', id), m = Tasks.maps_(), v = Tasks.view_(t, m, null), staff = Staff.maps_(), sent = t.reviewAt || t.updatedAt;
+    var late = t.dueDate ? daysBetween_(t.dueDate, localDate_(new Date(sent).getTime())) : 0;
+    return {
+      typeLabel: 'مراجعة مهمة', title: 'مراجعة إنجاز: ' + t.title, who: Staff.card_(staff, '', t.assigneeId), createdAt: sent,
+      highlights: [{ k: 'الموعد', v: t.dueDate ? dayDmy_(t.dueDate) : 'بلا موعد', tone: late > 0 ? 'warn' : '' }, { k: 'القائمة الفرعية', v: v.checklistTotal ? v.checklistDone + ' من ' + v.checklistTotal : '—' }, { k: 'الأولوية', v: v.priorityLabel }],
+      facts: [{ k: 'رقم المهمة', v: t.number }, { k: 'أسندها', v: v.createdByName }].concat(v.projectName ? [{ k: 'المشروع', v: v.projectName }] : [], v.planName ? [{ k: 'الخطة', v: v.planName }] : []),
+      reasonLabel: 'وصف المهمة', reason: t.description || '', files: Tasks.wfFiles_(t.id), steps: v.steps, start: { by: v.assigneeName, at: sent },
+      results: { approved: 'تُغلق المهمة منجزة، ويصل الإشعار إلى المسؤول عنها.', rejected: 'تعود المهمة إلى «قيد العمل»، ويصل السبب إلى المسؤول عنها.' }
+    };
+  },
+
+  wfFiles_: function (taskId) {
+    return Tasks.rows_('TaskFiles').filter(function (f) { return f.taskId === taskId; }).map(function (f) { return { id: f.id, fileName: f.fileName, mimeType: f.mimeType, fileSize: f.fileSize || 0 }; });
+  },
+
+  review_: function (ctx, kind, id) {
+    if (kind !== 'tsk.review') return null;
+    var r = Tasks.taskReview_(ctx, id);
+    r.status = TSK.STATUS.review;
+    r.fileVia = { action: 'tsk.file.content', payload: {} };
+    r.actions = [reviewAction_('approve', 'اعتماد', r.results.approved), reviewAction_('return', 'إعادة للتعديل', 'تعود المهمة إلى «قيد العمل»، ويصل ما كتبته إلى المسؤول عنها.')];
+    r.link = { to: '/tasks/' + id, label: 'فتح المهمة' };
+    return r;
   },
 
   decide_: function (ctx, kind, p) {

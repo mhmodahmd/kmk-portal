@@ -11,7 +11,7 @@ import { ReasonDialog } from '../../ui/Decide';
 import { Dialog } from '../../ui/Overlay';
 import { useAuth } from '../../app/auth';
 import { LeaveDialog, LeaveRow, OtRow } from './shared';
-import { useDecision } from './TeamPage';
+import { ReviewLink } from '../../ui/Review';
 
 export default function RequestsPage() {
   const [tab, setTab] = useState<'leave' | 'ot'>('leave');
@@ -23,7 +23,6 @@ export default function RequestsPage() {
   const dir = useApi<Directory>('hr.directory', {}, { staleTime: 60_000 });
   const leaves = useApi<LeaveView[]>('hr.leave.list', { status, employeeId: emp, year }, { enabled: tab === 'leave', placeholderData: (p) => p });
   const ots = useApi<OtView[]>('hr.ot.list', { status: status === 'open' ? 'pending' : status, employeeId: emp }, { enabled: tab === 'ot', placeholderData: (p) => p });
-  const { setPick, dialog } = useDecision(['hr.leave.list', 'hr.ot.list']);
   const cancelLeave = useAction('hr.leave.adminCancel', { invalidate: ['hr.leave.list'], success: tr("أُلغيت الإجازة") });
   const cancelOt = useAction('hr.ot.cancel', { invalidate: ['hr.ot.list'], success: tr("أُلغي الإضافي") });
   const isSuper = !!useAuth().user?.isSuperAdmin;
@@ -54,14 +53,14 @@ export default function RequestsPage() {
           {!q.data.length ? <EmptyState title={tr("لا طلبات")} /> : tab === 'leave'
             ? (q.data as LeaveView[]).map((l) => (
               <LeaveRow key={l.id} l={l} showName actions={<>
-                {(l.status === 'pending_manager' || l.status === 'pending_hr') && <Button size="sm" variant="primary" onClick={() => setPick({ kind: 'leave', item: l })}>{tr("اعتماد أو رفض")}</Button>}
+                {(l.status === 'pending_manager' || l.status === 'pending_hr') && <ReviewLink kind="hr.leave" id={l.id} />}
                 {l.status === 'approved' && <Button size="sm" variant="ghost" onClick={() => setCancelling(l)}>{tr("إلغاء الطلب")}</Button>}
                 {isSuper && <Button size="sm" variant="ghost" icon="trash" aria-label={tr("حذف نهائياً")} onClick={() => setRemoving(l)}>{tr("حذف")}</Button>}
               </>} />
             ))
             : (q.data as OtView[]).map((o) => (
               <OtRow key={o.id} o={o} showName actions={<>
-                {o.status === 'pending' && <Button size="sm" variant="primary" onClick={() => setPick({ kind: 'ot', item: o })}>{tr("اعتماد أو رفض")}</Button>}
+                {o.status === 'pending' && <ReviewLink kind="hr.ot" id={o.id} />}
                 {o.status === 'approved' && <Button size="sm" variant="ghost" onClick={() => setCancelling(o)}>{tr("إلغاء الطلب")}</Button>}
               </>} />
             ))}
@@ -77,7 +76,6 @@ export default function RequestsPage() {
           <Button variant="ghost" onClick={() => setRemoving(null)}>{tr("تراجع")}</Button></>}>
         {removing && <p className="m-0">{tr("طلب")} <b>{removing.name}</b> · {removing.typeName} · {removing.days} {tr("يوم")}. {tr("يُحذف الطلب كأنه لم يكن ويعود الرصيد، ولا يمكن التراجع. يبقى أثر الحذف في سجل العمليات. للإلغاء مع بقاء الطلب استخدم «إلغاء الطلب».")}</p>}
       </Dialog>
-      {dialog}
     </div>
   );
 }

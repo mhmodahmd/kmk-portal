@@ -638,6 +638,7 @@ var Attendance = {
           { key: 'att.correction:kind', label: 'تصحيح البصمة: النوع', kind: 'select', options: Object.keys(CORRECTION_KINDS).map(function (k) { return { id: k, label: CORRECTION_KINDS[k] }; }) }
         ];
       },
+      review_: Attendance.correctionReview_,
       onEvent_: function (ctx, event, inst) {
         var c = Db.get('attendance', 'Corrections', inst.entityId);
         if (!c) return;
@@ -719,6 +720,39 @@ var Attendance = {
         title: v.kindLabel, who: v.name, createdAt: c.createdAt, status: v.statusLabel, facts: facts, note: c.reason, needsNoteOnReject: true
       };
     });
+  },
+
+  /** «الحضور 08:00 ص · الانصراف 05:00 م» من وقتين بصيغة 24 ساعة */
+  timesText_: function (inHm, outHm) {
+    return (inHm ? 'الحضور ' + hm12_(inHm) : 'بلا حضور') + ' · ' + (outHm ? 'الانصراف ' + hm12_(outHm) : 'بلا انصراف');
+  },
+
+  /** بصمات الموظف في يوم، مرتبة: [{ inHm, outHm }] */
+  dayTimes_: function (empId, ds) {
+    return Attendance.recordsOf_(empId).filter(function (r) { return r.date === ds; }).sort(function (a, b) { return a.inTs < b.inTs ? -1 : 1; })
+      .map(function (r) { return { id: r.id, inHm: localHm_(r.inTs), outHm: r.outTs ? localHm_(r.outTs) : '' }; });
+  },
+
+  /** ما يحتاجه القرار في طلب تصحيح: المسجّل الآن وما سيصبح عليه */
+  correctionReview_: function (ctx, id) {
+    var c = Db.get('attendance', 'Corrections', id), maps = Staff.maps_(), v = Attendance.correctionView_(c, maps);
+    var day = Attendance.dayTimes_(c.employeeId, c.date), cur = c.attendanceId ? day.filter(function (x) { return x.id === c.attendanceId; })[0] : null;
+    var lost = c.kind !== 'missingIn' && !cur;
+    var now = c.kind === 'missingIn' ? (day.length ? day.map(function (x) { return Attendance.timesText_(x.inHm, x.outHm); }).join('، ') : 'لا بصمة في هذا اليوم') : cur ? Attendance.timesText_(cur.inHm, cur.outHm) : '—';
+    return {
+      typeLabel: 'تصحيح بصمة', title: 'تصحيح بصمة: ' + v.kindLabel, who: Staff.card_(maps, c.employeeId), createdAt: c.createdAt,
+      highlights: [{ k: 'اليوم', v: v.dayName + ' ' + dmy_(c.date) }, { k: 'المسجّل الآن', v: now }, { k: 'بعد الاعتماد', v: Attendance.timesText_(c.kind === 'missingOut' && cur ? cur.inHm : c.inTime, c.outTime), tone: 'accent' }],
+      reason: c.reason, blocked: lost ? 'التسجيل الأصلي لم يعد موجوداً. ارفض الطلب واطلب من الموظف طلباً جديداً.' : '', steps: v.steps, start: { by: v.name, at: c.createdAt },
+      results: { approved: 'يُعدَّل سجل حضور هذا اليوم مباشرة، ويصل الإشعار إلى الموظف.', rejected: 'يبقى سجل اليوم كما هو، ويصل السبب إلى الموظف.' }
+    };
+  },
+
+  review_: function (ctx, kind, id) {
+    if (kind !== 'att.correction') return null;
+    var r = Attendance.correctionReview_(ctx, id);
+    r.status = CORRECTION_STATUS.pending;
+    r.actions = [reviewAction_('approve', 'اعتماد', r.results.approved, { blocked: r.blocked }), reviewAction_('reject', 'رفض', r.results.rejected)];
+    return r;
   },
 
   decide_: function (ctx, kind, p) {

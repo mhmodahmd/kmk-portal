@@ -107,6 +107,25 @@ var Custody = {
 
   isStaff_: function (ctx) { return Permissions.has(ctx, 'custody', ['accountant']); },
 
+  /**
+   * هل يُعدّ المستخدم محاسباً في سند، فيُكتب اسمه وتوقيعه في خانة «المحاسب»؟ محاسب الشركة إن حُدِّد، وإلا من له دور «محاسب».
+   * مدير النظام بلا هذا الدور ليس محاسباً. except: من لا يعتمد السند (مقدّمه وصاحب عهدته)، فإن لم يبقَ محاسب غيرهم
+   * اعتمد مدير النظام حتى لا يتعطل السند.
+   */
+  actsAsAccountant_: function (userId, except) {
+    var free = function (id) { return !!id && (except || []).indexOf(id) < 0; };
+    var ca = Custody.companyAccountant_();
+    if (free(ca)) return ca === userId;
+    var real = Custody.accountants_().map(function (a) { return a.id; }).filter(function (id) { return Permissions.rolesOf(id).custody === 'accountant'; });
+    return real.indexOf(userId) >= 0 || !real.some(free);
+  },
+
+  /** حساب صاحب العهدة ('' إن لم يكن له حساب) */
+  ownerUser_: function (custodyId) {
+    var c = custodyId ? Db.get('custody', 'Custodies', custodyId) : null, e = c ? Staff.get_(c.employeeId) : null;
+    return e ? e.userId || '' : '';
+  },
+
   me_: function (ctx) { return Staff.ofCtx_(ctx); },
 
   isOwner_: function (ctx, c) { var me = Custody.me_(ctx); return !!me && me.id === c.employeeId; },
@@ -280,7 +299,8 @@ var Custody = {
       paymentMethods: Object.keys(CUS.PAY).map(function (k) { return { id: k, label: CUS.PAY[k] }; }),
       alertPercent: cfg.alertPercent, defaultAmount: cfg.defaultAmount, today: localDate_(),
       managerName: cfg.managerName, drive: Files.available_(),
-      companyAccountantName: caUser ? caUser.fullName : '', isCompanyAccountant: !!ca && !!ctx && ctx.user.id === ca
+      companyAccountantName: caUser ? caUser.fullName : '', isCompanyAccountant: !!ca && !!ctx && ctx.user.id === ca,
+      issueNeedsAccountant: !!ctx && !Custody.actsAsAccountant_(ctx.user.id)
     };
   },
 
@@ -1194,13 +1214,14 @@ var Custody = {
       r.link = { to: '/custody/' + id, label: 'فتح العهدة' };
     } else if (kind === 'cus.request') {
       r = Custody.requestReview_(ctx, id);
-      var req = Db.get('custody', 'Requests', id), ca = Custody.companyAccountant_();
+      var req = Db.get('custody', 'Requests', id), reqEmp = Staff.get_(req.employeeId);
+      var waits = !Custody.actsAsAccountant_(ctx.user.id, [req.createdBy, reqEmp ? reqEmp.userId : '']);
       r.status = CUS.REQ_STATUS[req.wfInstanceId ? 'opening' : 'pending'];
       r.steps = [step('المحاسب يفتح العهدة', 'current'), step('الإدارة تعتمد سند الصرف', 'pending'), step('تسليم المبلغ وتأكيد استلامه', 'pending')];
       r.actions = [
-        reviewAction_('approve', 'اعتماد', ca && ca !== ctx.user.id ? 'تُفتح العهدة اليوم بسند صرف نقدي، وينتظر السند اعتماد محاسب الشركة ثم الإدارة.' : 'تُفتح العهدة اليوم بسند صرف نقدي، وينتظر السند اعتماد الإدارة قبل تسليم المبلغ.',
+        reviewAction_('approve', 'اعتماد', waits ? 'تُفتح العهدة اليوم بسند صرف نقدي، وينتظر السند اعتماد المحاسب ثم الإدارة.' : 'تُفتح العهدة اليوم بسند صرف نقدي، وينتظر السند اعتماد الإدارة قبل تسليم المبلغ.',
           // السند بعدها عند المحاسب ليرسل رابطه إلى الإدارة
-          { noNote: true, then: ca && ca !== ctx.user.id ? '' : '/custody/vouchers', blocked: r.active ? 'لديه عهدة لم تُقفل بعد، فلا تُفتح له عهدة جديدة.' : '' }),
+          { noNote: true, then: waits ? '' : '/custody/vouchers', blocked: r.active ? 'لديه عهدة لم تُقفل بعد، فلا تُفتح له عهدة جديدة.' : '' }),
         reviewAction_('reject', 'رفض', r.results.rejected)
       ];
       r.link = { to: '/custody/requests', label: 'فتح بتاريخ أو طريقة دفع أخرى' };
@@ -1498,7 +1519,7 @@ var Requests = {
     var status = pv && pv.status === 'signing' ? 'signing' : pv && pv.status === 'requested' ? 'accountant' : r.status;
     return {
       id: r.id, employeeId: r.employeeId, employeeName: Custody.empName_(m, r.employeeId), amount: r.amount, reason: r.reason,
-      status: status, statusLabel: CUS.REQ_STATUS[status === 'pending' && r.wfInstanceId ? 'opening' : status] || status, custodyId: r.custodyId,
+      status: status, statusLabel: CUS.REQ_STATUS[status === 'pending' && r.wfInstanceId ? 'opening' : status === 'accountant' && !Custody.companyAccountant_() ? 'pending' : status] || status, custodyId: r.custodyId,
       userId: m.emps[r.employeeId] ? m.emps[r.employeeId].userId || '' : '',
       handledByName: Custody.userName_(m, r.handledBy), handledAt: r.handledAt, rejectReason: r.rejectReason, createdAt: r.createdAt,
       activeCustodyId: active ? active.id : '',
@@ -1694,15 +1715,14 @@ var Vouchers = {
   /** ينشئ سنداً اعتمده المحاسب (منشئه) برقم تسلسلي، بانتظار اعتماد المدير (داخلي) */
   create_: function (ctx, d) {
     var now = nowIso();
-    var ca = Custody.companyAccountant_();
     var base = {
       type: d.type, date: d.date, custodyId: d.custodyId || '', partyName: d.partyName, amount: d.amount,
       amountInWords: Vouchers.amountInWords_(d.amount), reason: d.reason, paymentMethod: d.paymentMethod || 'cash', chequeNo: d.chequeNo || '',
       createdBy: ctx.user.id, createdAt: now, requestedBy: d.requestedBy || '', requestedAt: d.requestedAt || ''
     };
     var by = d.approverId || ctx.user.id;
-    if (d.approverId ? d.needsCompanyAccountant : (ca && ca !== ctx.user.id)) {
-      // أصدره محاسب غير محاسب الشركة: ينتظر اعتماد محاسب الشركة (بلا رقم حتى يعتمده)
+    if (d.approverId ? d.needsCompanyAccountant : !Custody.actsAsAccountant_(ctx.user.id, [d.requestedBy, Custody.ownerUser_(d.custodyId)])) {
+      // أصدره غير محاسب الشركة، أو مدير النظام وليس محاسباً: ينتظر اعتماد المحاسب (بلا رقم حتى يعتمده)
       var req = Db.insert('custody', 'Vouchers', Object.assign(base, {
         number: '', status: 'requested', requestedBy: base.requestedBy || by, requestedAt: base.requestedAt || now
       }));
@@ -1754,16 +1774,16 @@ var Vouchers = {
   /**
    * لماذا لا يعتمد المستخدم هذا السند ('' إن كان يعتمده): لا يعتمد أحد طلبه ولا سند عهدته،
    * والاعتماد لمحاسب الشركة إن حُدِّد، إلا إن كان هو مقدّم الطلب أو صاحب العهدة فيعتمده أي محاسب آخر.
+   * ومدير النظام لا يعتمد مكان المحاسب (actsAsAccountant_).
    */
   approveBlock_: function (ctx, v) {
     if (!Custody.isStaff_(ctx)) return 'ليست لديك صلاحية اعتماد السندات.';
     if (v.requestedBy === ctx.user.id) return 'لا يمكنك معالجة طلبك بنفسك، يوافق عليه محاسب آخر.';
     var c = v.custodyId ? Db.get('custody', 'Custodies', v.custodyId) : null;
     if (c && Custody.isOwner_(ctx, c)) return 'لا يمكنك اعتماد سند يخص عهدتك.';
-    var ca = Custody.companyAccountant_();
-    if (!ca || ca === ctx.user.id) return '';
-    var emp = c ? Db.get('core', 'Employees', c.employeeId) : null;
-    if (v.requestedBy === ca || (emp && emp.userId === ca)) return '';
+    var except = [v.requestedBy, Custody.ownerUser_(v.custodyId)], ca = Custody.companyAccountant_();
+    if (Custody.actsAsAccountant_(ctx.user.id, except)) return '';
+    if (!ca || except.indexOf(ca) >= 0) return 'يعتمد السند من له دور «محاسب» في العهد.';
     var u = Db.get('core', 'Users', ca);
     return 'يعتمد السند محاسب الشركة (' + (u ? u.fullName : '') + ').';
   },

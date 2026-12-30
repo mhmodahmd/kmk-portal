@@ -64,7 +64,7 @@ export interface Lookups {
   categories: string[]; projects: { name: string; type: string; typeLabel: string }[]; docTypes: string[];
   paymentMethods: { id: string; label: string }[]; alertPercent: number; defaultAmount: number; today: string; managerName: string; drive: boolean;
   /** محاسب الشركة الذي يعتمد السندات قبل المدير ('' = أي محاسب) */
-  companyAccountantName: string; isCompanyAccountant: boolean;
+  companyAccountantName: string; isCompanyAccountant: boolean; /** ما يصدره المستخدم ينتظر اعتماد المحاسب */ issueNeedsAccountant: boolean;
 }
 
 export interface CusHome {

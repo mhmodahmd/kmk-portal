@@ -263,3 +263,37 @@ test('vouchers: the company accountant set in settings approves before the manag
   const free = c.ok('cus.voucher.request', { type: 'payment', partyName: 'مورد', amount: '3', reason: 'ماء' }, c.T.ahmad);
   eq(c.ok('cus.voucher.approve', { id: free.id }, c.T.huda).status, 'signing');
 });
+
+test('vouchers: the accountant box is for an accountant; what the system admin issues waits for one', () => {
+  const c = setup();
+  const pay = (tok, extra = {}) => c.ok('cus.voucher.create', { type: 'payment', partyName: 'مورد', amount: '5', reason: 'بسكويت', ...extra }, tok);
+  const box = (id) => c.ok('cus.voucher.get', { id }, c.A).signs.find((b) => b.label === 'المحاسب').name;
+  eq([c.ok('cus.lookups', {}, c.A).issueNeedsAccountant, c.ok('cus.lookups', {}, c.T.huda).issueNeedsAccountant], [true, false]);
+  // مدير النظام بلا دور محاسب: سنده طلب بلا رقم، وخانة المحاسب فارغة حتى يعتمده محاسب
+  const v = pay(c.A);
+  eq([v.status, v.number, v.approved, v.requestedByName, box(v.id)], ['requested', '', false, 'مدير النظام', '']);
+  eq(c.fail('cus.voucher.approve', { id: v.id }, c.A).code, 'FORBIDDEN');
+  truthy(c.ok('inbox.list', {}, c.T.huda).some((x) => x.refId === v.id), 'the accountant is asked');
+  c.ok('cus.voucher.approve', { id: v.id }, c.T.huda);
+  eq(box(v.id), 'هدى');
+  // ولا يعتمد طلب غيره مكان المحاسب
+  const r = c.ok('cus.voucher.request', { type: 'payment', partyName: 'مورد', amount: '3', reason: 'ماء' }, c.T.ahmad);
+  truthy(c.fail('cus.voucher.approve', { id: r.id }, c.A).message.includes('محاسب'));
+  truthy(!c.ok('inbox.list', {}, c.A).some((x) => x.refId === r.id));
+  // العهدة التي يفتحها: سند صرفها ينتظر المحاسب كذلك
+  const cu = c.ok('cus.open', { employeeId: c.emp.ahmad.id, amount: '20' }, c.A);
+  eq(c.ok('cus.get', { id: cu.id }, c.A).openVoucherStatus, 'requested');
+  eq(c.ok('cus.get', { id: cu.id }, c.T.sara).can.approveOpen, true);
+  c.ok('cus.voucher.approve', { id: cu.openVoucherId }, c.T.sara);
+  eq(box(cu.openVoucherId), 'سارة');
+  // من له دور محاسب يعتمد بإصداره كما كان، ومدير النظام حين يُعطى الدور
+  eq([pay(c.T.sara).status, box(pay(c.T.sara).id)], ['signing', 'سارة']);
+  const id = (u) => c.ok('users.list', {}, c.A).users.find((x) => x.username === u).id;
+  // محاسب وحيد هو صاحب العهدة: لا يعتمد سندها، فيبقى لمدير النظام ولا يتعطل
+  c.ok('users.setRoles', { id: id('sara'), roles: {} }, c.A);
+  const own = c.ok('cus.open', { employeeId: c.emp.huda.id, amount: '20' }, c.A);
+  eq(c.ok('cus.get', { id: own.id }, c.A).openVoucherStatus, 'signing');
+  // لا محاسب في الشركة: مدير النظام يصدر كما كان
+  c.ok('users.setRoles', { id: id('huda'), roles: {} }, c.A);
+  eq(pay(c.A).status, 'signing');
+});

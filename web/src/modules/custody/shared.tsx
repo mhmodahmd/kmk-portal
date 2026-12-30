@@ -277,7 +277,7 @@ export function VoucherFormDialog({ open, onClose, request }: { open: boolean; o
   const toast = useToast();
   useEffect(() => { if (open) { setError(''); setPending([]); setSelf(false); setF({ type: 'payment', partyName: '', amount: '', reason: '', date: lk.data?.today || '', paymentMethod: 'cash', chequeNo: '' }); } }, [open, lk.data?.today]);
   const ca = lk.data?.companyAccountantName || '';
-  const viaCa = !request && !!ca && !lk.data?.isCompanyAccountant;
+  const viaCa = !request && !!lk.data?.issueNeedsAccountant;
   const act = useAction<Record<string, unknown>, VoucherView>(request ? 'cus.voucher.request' : 'cus.voucher.create', {
     invalidate: ['cus.voucher.list', 'cus.home'], silentError: true,
     onSuccess: async (v) => {

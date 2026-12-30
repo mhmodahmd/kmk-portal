@@ -464,3 +464,38 @@ test('custody request chain: a request left unopened can be opened from what the
   truthy(c.fail('cus.request.openApproved', { id: r.id }, c.T.ahmad).message.includes('مسبقاً'));
 });
 
+test('everywhere: requests running in a chain are listed and counted as awaiting a decision, whatever year they start in', () => {
+  const c = setup();
+  const t = c.sysTpl('الموارد البشرية', [{ name: 'الموارد البشرية', kind: 'approve', assignee: { type: 'role', role: 'hr|hr' }, onReject: 'creator' }]);
+  ['hr.leave', 'hr.overtime', 'att.correction'].forEach((requestType) => c.ok('wf.binding.save', { requestType, templateId: t.id }, c.A));
+  const ids = (action, p) => c.ok(action, p, c.T.huda).map((x) => x.id);
+  const l = c.leave('2027-01-10', '2027-01-12');
+  eq(ids('hr.leave.list', { status: 'open' }), [l.id], 'next year, in a chain');
+  eq([ids('hr.leave.list', { status: 'open', year: '2026' }), ids('hr.leave.list', { status: 'open', year: '2027' })], [[], [l.id]]);
+  c.ok('att.punch', { kind: 'in' }, c.T.ahmad);
+  const o = c.ok('hr.ot.request', { date: SUN, minutes: 60, reason: 'تسليم' }, c.T.ahmad);
+  c.clock.set(at(SUN, '16:00'));
+  const cr = c.ok('att.correction.request', { date: SUN, kind: 'missingOut', outTime: '15:00', reason: 'نسيت' }, c.T.ahmad);
+  eq([ids('hr.ot.list', { status: 'open' }), ids('att.correction.list', { status: 'open' })], [[o.id], [cr.id]]);
+  const d = c.ok('hr.dashboard', {}, c.T.huda);
+  eq([d.kpis.pendingLeaves, d.kpis.pendingOvertime, d.pendingLeaves.map((x) => x.id)], [1, 1, [l.id]]);
+  eq(c.ok('att.dashboard', {}, c.T.huda).kpis.pendingCorrections, 1);
+  eq(c.ok('att.today', {}, c.T.ahmad).pendingCorrections, 1);
+  // معادة للتعديل: ما زالت مفتوحة. وبعد القرار تخرج من القائمة
+  c.ok('wf.act', { instanceId: l.wfInstanceId, action: 'reject', note: 'غيّر التاريخ' }, c.T.huda);
+  eq(ids('hr.leave.list', { status: 'open' }), [l.id], 'returned to the employee');
+  c.ok('wf.resubmit', { instanceId: l.wfInstanceId }, c.T.ahmad);
+  c.ok('wf.act', { instanceId: l.wfInstanceId, action: 'approve' }, c.T.huda);
+  eq([ids('hr.leave.list', { status: 'open' }), ids('hr.leave.list', { status: 'approved' })], [[], [l.id]]);
+});
+
+test('everywhere: deleting a leave for good also ends its running chain', () => {
+  const c = setup();
+  const t = c.sysTpl('المدير', [{ name: 'المدير المباشر', kind: 'approve', assignee: { type: 'direct_manager' } }]);
+  c.ok('wf.binding.save', { requestType: 'hr.leave', templateId: t.id }, c.A);
+  const l = c.leave();
+  eq(c.inbox(c.T.sara).length, 1);
+  c.ok('hr.leave.remove', { id: l.id }, c.A);
+  eq([c.inbox(c.T.sara).length, c.srv.Db.get('workflow', 'WfInstances', l.wfInstanceId).status], [0, 'cancelled']);
+  eq(c.ok('hr.me', {}, c.T.ahmad).leaves.length, 0);
+});

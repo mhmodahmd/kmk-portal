@@ -29,13 +29,14 @@ var HR_SCHEMA = {
 
 var HR_DEFAULT_WORKDAYS = [6, 0, 1, 2, 3, 4]; // السبت إلى الخميس (0 = الأحد)
 var LEAVE_OPEN = ['pending_manager', 'pending_hr'];
-/** محجوزة من الرصيد وتمنع التداخل: المسار المدمج والسلسلة (docs/09) */
+/** لم يُبت فيها بعد، في المسار المدمج أو في سلسلة (docs/09): محجوزة من الرصيد، وتمنع التداخل، وتُعرض «بانتظار القرار» */
 var LEAVE_HOLD = LEAVE_OPEN.concat(['in_chain', 'returned']);
 var LEAVE_STATUS = {
   pending_manager: 'بانتظار المدير المباشر', pending_hr: 'بانتظار الموارد البشرية', in_chain: 'قيد الإجراء في السلسلة', returned: 'معادة للتعديل',
   approved: 'معتمدة', rejected: 'مرفوضة', cancelled: 'ملغاة'
 };
 var OT_STATUS = { pending: 'بانتظار الموافقة', approved: 'معتمد', rejected: 'مرفوض', cancelled: 'ملغى', in_chain: 'قيد الإجراء في السلسلة', returned: 'معاد للتعديل' };
+var OT_HOLD = ['pending', 'in_chain', 'returned'];
 var OT_MAX_MIN = 720;
 
 var Hr = {
@@ -458,9 +459,9 @@ var Hr = {
         newHires90: current.filter(function (e) { return e.hireDate && e.hireDate >= since90; }).length,
         newHiresYear: emps.filter(function (e) { return (e.hireDate || '').slice(0, 4) === year; }).length,
         terminated: emps.filter(function (e) { return e.status === 'terminated'; }).length,
-        pendingLeaves: leaves.filter(function (r) { return LEAVE_OPEN.indexOf(r.status) >= 0; }).length,
+        pendingLeaves: leaves.filter(function (r) { return LEAVE_HOLD.indexOf(r.status) >= 0; }).length,
         pendingManager: leaves.filter(function (r) { return r.status === 'pending_manager'; }).length,
-        pendingOvertime: ots.filter(function (o) { return o.status === 'pending'; }).length,
+        pendingOvertime: ots.filter(function (o) { return OT_HOLD.indexOf(o.status) >= 0; }).length,
         expiring30: expiring.filter(function (x) { return x.daysLeft <= 30; }).length, expiring60: expiring.length,
         expired: expiring.filter(function (x) { return x.daysLeft < 0; }).length,
         leaveDaysYear: approved.filter(function (r) { return (r.from || '').slice(0, 4) === year; }).reduce(function (a, r) { return a + (r.days || 0); }, 0),
@@ -476,7 +477,7 @@ var Hr = {
       hiresByMonth: hiresByMonth,
       onLeaveToday: Hr.leaveViews_(onLeaveToday).slice(0, 8),
       upcomingLeaves: Hr.leaveViews_(approved.filter(function (r) { return r.from > today && r.from <= soon; })).sort(function (a, b) { return a.from.localeCompare(b.from); }).slice(0, 8),
-      pendingLeaves: Hr.leaveViews_(leaves.filter(function (r) { return LEAVE_OPEN.indexOf(r.status) >= 0; })).slice(0, 8),
+      pendingLeaves: Hr.leaveViews_(leaves.filter(function (r) { return LEAVE_HOLD.indexOf(r.status) >= 0; })).slice(0, 8),
       expiring: expiring.slice(0, 8)
     };
   },
@@ -769,7 +770,7 @@ var Hr = {
   leaveList: function (ctx, p) {
     p = p || {};
     var rows = Db.view('hr', 'LeaveRequests').filter(function (r) {
-      return (!p.status || p.status === 'all' || (p.status === 'open' ? LEAVE_OPEN.indexOf(r.status) >= 0 : r.status === p.status)) &&
+      return (!p.status || p.status === 'all' || (p.status === 'open' ? LEAVE_HOLD.indexOf(r.status) >= 0 : r.status === p.status)) &&
         (!p.employeeId || r.employeeId === p.employeeId) && (!p.year || r.from.slice(0, 4) === String(p.year));
     });
     return Hr.leaveViews_(rows);
@@ -792,6 +793,7 @@ var Hr = {
   /** حذف نهائي لطلب إجازة (للبيانات التجريبية أو المدخلة خطأً). لمدير النظام فقط، ويبقى أثره في السجل */
   leaveRemove: function (ctx, p) {
     var r = Db.getOrThrow('hr', 'LeaveRequests', p.id, 'طلب الإجازة');
+    if (Workflow.liveOf_(r.wfInstanceId)) Workflow.cancelFor_(ctx, r.wfInstanceId, 'حُذف طلب الإجازة');
     Db.remove('hr', 'LeaveRequests', r.id);
     Audit.log(ctx.user, 'hr', 'leave.remove', 'LeaveRequest', r.id,
       { employeeId: r.employeeId, typeId: r.typeId, from: r.from, to: r.to, days: r.days, status: r.status });
@@ -825,7 +827,7 @@ var Hr = {
   otList: function (ctx, p) {
     p = p || {};
     return Hr.otViews_(Db.view('hr', 'OvertimeRequests').filter(function (o) {
-      return (!p.status || p.status === 'all' || o.status === p.status) && (!p.employeeId || o.employeeId === p.employeeId);
+      return (!p.status || p.status === 'all' || (p.status === 'open' ? OT_HOLD.indexOf(o.status) >= 0 : o.status === p.status)) && (!p.employeeId || o.employeeId === p.employeeId);
     }));
   },
 
@@ -933,7 +935,7 @@ var Hr = {
     if (emp && Permissions.has(ctx, 'hr')) {
       var year = localDate_().slice(0, 4);
       var bal = Hr.balancesFor_(emp.id, year).filter(function (b) { return !b.unlimited; });
-      var open = Db.view('hr', 'LeaveRequests').filter(function (r) { return r.employeeId === emp.id && LEAVE_OPEN.indexOf(r.status) >= 0; }).length;
+      var open = Db.view('hr', 'LeaveRequests').filter(function (r) { return r.employeeId === emp.id && LEAVE_HOLD.indexOf(r.status) >= 0; }).length;
       cards.push({ kind: 'hr.leave', balances: bal.slice(0, 3), openRequests: open });
     }
     if (Hr.isHr_(ctx)) {

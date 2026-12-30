@@ -17,12 +17,13 @@ export default function RequestsPage() {
   const [tab, setTab] = useState<'leave' | 'ot'>('leave');
   const [status, setStatus] = useState('open');
   const [emp, setEmp] = useState('');
-  const [year, setYear] = useState(kwDate().slice(0, 4));
+  // كل السنوات افتراضاً: طلب ديسمبر لإجازة في يناير لا يختفي
+  const [year, setYear] = useState('');
   const [creating, setCreating] = useState(false);
   const [cancelling, setCancelling] = useState<LeaveView | OtView | null>(null);
   const dir = useApi<Directory>('hr.directory', {}, { staleTime: 60_000 });
   const leaves = useApi<LeaveView[]>('hr.leave.list', { status, employeeId: emp, year }, { enabled: tab === 'leave', placeholderData: (p) => p });
-  const ots = useApi<OtView[]>('hr.ot.list', { status: status === 'open' ? 'pending' : status, employeeId: emp }, { enabled: tab === 'ot', placeholderData: (p) => p });
+  const ots = useApi<OtView[]>('hr.ot.list', { status, employeeId: emp }, { enabled: tab === 'ot', placeholderData: (p) => p });
   const cancelLeave = useAction('hr.leave.adminCancel', { invalidate: ['hr.leave.list'], success: tr("أُلغيت الإجازة") });
   const cancelOt = useAction('hr.ot.cancel', { invalidate: ['hr.ot.list'], success: tr("أُلغي الإضافي") });
   const isSuper = !!useAuth().user?.isSuperAdmin;
@@ -45,7 +46,7 @@ export default function RequestsPage() {
           { value: 'open', label: tr("بانتظار القرار") }, { value: 'approved', label: tr("معتمدة") }, { value: 'rejected', label: tr("مرفوضة") }, { value: 'cancelled', label: tr("ملغاة") }, { value: 'all', label: tr("الكل") }
         ]} />
         <Select label={tr("الموظف")} className="sm:w-[220px]" value={emp} onChange={(e) => setEmp(e.target.value)} options={[{ value: '', label: tr("كل الموظفين") }, ...employees.map((e) => ({ value: e.id, label: e.fullName }))]} />
-        {tab === 'leave' && <Select label={tr("السنة")} className="sm:w-[120px]" value={year} onChange={(e) => setYear(e.target.value)} options={years.map((y) => ({ value: y, label: y }))} />}
+        {tab === 'leave' && <Select label={tr("السنة")} className="sm:w-[140px]" value={year} onChange={(e) => setYear(e.target.value)} options={[{ value: '', label: tr("كل السنوات") }, ...years.map((y) => ({ value: y, label: y }))]} />}
       </div>
       {q.isError && <ErrorBox message={(q.error as Error).message} onRetry={() => q.refetch()} />}
       {!q.data ? <Loader /> : (

@@ -18,6 +18,8 @@ var ATT_SCHEMA = {
 };
 
 var CORRECTION_KINDS = { missingOut: 'نسيت تسجيل الانصراف', missingIn: 'نسيت تسجيل الحضور', wrongTime: 'وقت مسجّل خطأ' };
+/** لم يُبت فيها بعد، في المسار المدمج أو في سلسلة (docs/09) */
+var CORRECTION_OPEN = ['pending', 'in_chain', 'returned'];
 var CORRECTION_STATUS = { pending: 'بانتظار الموافقة', approved: 'معتمد', rejected: 'مرفوض', cancelled: 'ملغى', in_chain: 'قيد الإجراء في السلسلة', returned: 'معاد للتعديل' };
 var DAY_STATUS = {
   in: 'داخل الدوام', present: 'حاضر', missing: 'لم يسجّل انصراف', holiday: 'عطلة رسمية', leave: 'إجازة',
@@ -216,7 +218,7 @@ var Attendance = {
       dayType: info.dayType, detail: info.detail, late: info.late,
       device: (function (d) { return { required: !!cfg.deviceRequired, registered: !!d, label: d ? d.label : '', since: d ? d.createdAt : '' }; })(Attendance.deviceOf_(emp)),
       geo: { required: geo.length > 0, branches: geo.map(function (b) { return { name: b.name, lat: Number(b.lat), lng: Number(b.lng), radius: b.geoRadius }; }) },
-      pendingCorrections: Db.view('attendance', 'Corrections').filter(function (c) { return c.employeeId === emp.id && c.status === 'pending'; }).length
+      pendingCorrections: Db.view('attendance', 'Corrections').filter(function (c) { return c.employeeId === emp.id && CORRECTION_OPEN.indexOf(c.status) >= 0; }).length
     };
   },
 
@@ -357,7 +359,7 @@ var Attendance = {
       return rows.filter(function (r) { return r[k] > 0; }).sort(function (a, b) { return b[k] - a[k]; }).slice(0, n)
         .map(function (r) { return { employeeId: r.employeeId, name: r.name, lateDays: r.lateDays, lateMin: r.lateMin, absentDays: r.absentDays, overtimeMin: r.overtimeMin }; });
     };
-    var pending = Db.view('attendance', 'Corrections').filter(function (c) { return c.status === 'pending' && Staff.inScope_(scope, c.employeeId); }).length;
+    var pending = Db.view('attendance', 'Corrections').filter(function (c) { return CORRECTION_OPEN.indexOf(c.status) >= 0 && Staff.inScope_(scope, c.employeeId); }).length;
     return {
       month: month, today: today, scope: scope.all ? 'all' : 'team', employees: rows.length,
       todayCounts: board.counts,
@@ -568,7 +570,7 @@ var Attendance = {
     var maps = Staff.maps_();
     var status = (p && p.status) || 'pending';
     return Db.view('attendance', 'Corrections').filter(function (c) {
-      return (status === 'all' || c.status === status) && Staff.inScope_(scope, c.employeeId);
+      return (status === 'all' || (status === 'open' ? CORRECTION_OPEN.indexOf(c.status) >= 0 : c.status === status)) && Staff.inScope_(scope, c.employeeId);
     }).sort(function (a, b) { return a.createdAt < b.createdAt ? 1 : -1; }).map(function (c) { return Attendance.correctionView_(c, maps); });
   },
 

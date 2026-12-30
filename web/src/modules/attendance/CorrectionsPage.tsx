@@ -43,13 +43,13 @@ export default function CorrectionsPage() {
 }
 
 function TeamCorrections() {
-  const [status, setStatus] = useState<'pending' | 'all'>('pending');
+  const [status, setStatus] = useState<'open' | 'all'>('open');
   const q = useApi<Correction[]>('att.correction.list', { status });
   return (
     <Card padded={false}>
-      <CardHeader title={tr("طلبات الموظفين")} action={<Segmented label={tr("الحالة")} value={status} onChange={setStatus} options={[{ value: 'pending', label: tr("بانتظار القرار") }, { value: 'all', label: tr("الكل") }]} />} />
+      <CardHeader title={tr("طلبات الموظفين")} action={<Segmented label={tr("الحالة")} value={status} onChange={setStatus} options={[{ value: 'open', label: tr("بانتظار القرار") }, { value: 'all', label: tr("الكل") }]} />} />
       {q.isPending ? <div className="p-5"><Skeleton className="h-10" /></div> : !q.data?.length ? (
-        <EmptyState title={status === 'pending' ? tr("لا طلبات بانتظار قرارك") : tr("لا طلبات")} />
+        <EmptyState title={status === 'open' ? tr("لا طلبات بانتظار قرارك") : tr("لا طلبات")} />
       ) : q.data.map((c) => (
         <ListRow key={c.id} leading={<Avatar name={c.name} size={34} />}
           title={<>{c.name} · <span className="font-normal">{c.kindLabel}</span></>}

@@ -64,18 +64,22 @@ export function OtRow({ o, showName, actions }: { o: OtView; showName?: boolean;
 
 /** طلب إجازة (للموظف) أو تسجيلها نيابة عن موظف (للموارد البشرية) */
 export function LeaveDialog({ open, onClose, types, employees }: {
-  open: boolean; onClose: () => void; types: { id: string; name: string }[]; employees?: { id: string; fullName: string }[];
+  open: boolean; onClose: () => void; types: { id: string; name: string }[]; employees?: { id: string; fullName: string; userId: string }[];
 }) {
   const onBehalf = !!employees;
+  const userId = useAuth().user?.id;
   const [f, setF] = useState({ employeeId: '', typeId: '', from: '', to: '', reason: '' });
   const [error, setError] = useState('');
   useEffect(() => { if (open) { setF({ employeeId: '', typeId: types[0]?.id || '', from: kwDate(), to: kwDate(), reason: '' }); setError(''); } }, [open, types]);
+  // إجازته هو لا يعتمدها بنفسه: الخادم يجعلها طلباً ينتظر المدير أو السلسلة
+  const own = !!userId && !!employees?.some((x) => x.id === f.employeeId && x.userId === userId);
+  const direct = onBehalf && !own;
   const act = useAction(onBehalf ? 'hr.leave.create' : 'hr.leave.request', {
-    invalidate: ['hr.me', 'hr.leave.list', 'hr.team', 'att.myMonth'], success: onBehalf ? tr("سُجّلت الإجازة") : tr("أُرسل طلب الإجازة"), silentError: true, onSuccess: onClose
+    invalidate: ['hr.me', 'hr.leave.list', 'hr.dashboard', 'hr.team', 'att.myMonth'], success: direct ? tr("سُجّلت الإجازة") : tr("أُرسل طلب الإجازة"), silentError: true, onSuccess: onClose
   });
   return (
     <Dialog open={open} onClose={onClose} title={onBehalf ? tr("تسجيل إجازة لموظف") : tr("طلب إجازة")}
-      onSubmit={() => { setError(''); act.mutate(f, { onError: (e) => setError(e.message) }); }} footer={<><Button type="submit" variant="primary" className="flex-1" loading={act.isPending}>{onBehalf ? tr("تسجيل") : tr("إرسال الطلب")}</Button><Button variant="ghost" onClick={onClose}>{tr("تراجع")}</Button></>}>
+      onSubmit={() => { setError(''); act.mutate(f, { onError: (e) => setError(e.message) }); }} footer={<><Button type="submit" variant="primary" className="flex-1" loading={act.isPending}>{direct ? tr("تسجيل") : tr("إرسال الطلب")}</Button><Button variant="ghost" onClick={onClose}>{tr("تراجع")}</Button></>}>
       <div className="flex flex-col gap-3">
         {onBehalf && <Select label={tr("الموظف")} required value={f.employeeId} onChange={(e) => setF({ ...f, employeeId: e.target.value })} options={[{ value: '', label: tr("اختر الموظف") }, ...employees!.map((x) => ({ value: x.id, label: x.fullName }))]} />}
         <Select label={tr("نوع الإجازة")} required value={f.typeId} onChange={(e) => setF({ ...f, typeId: e.target.value })} options={types.map((t) => ({ value: t.id, label: t.name }))} />
@@ -85,7 +89,7 @@ export function LeaveDialog({ open, onClose, types, employees }: {
         </div>
         <p className="m-0 text-[13px] text-muted">{tr("تُحتسب أيام العمل فقط، وتُستثنى العطل الأسبوعية والرسمية.")}</p>
         <Textarea label={tr("السبب (اختياري)")} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} maxLength={500} />
-        {onBehalf && <p className="m-0 text-[13px] text-muted">{tr("الإجازة المسجلة من الموارد البشرية تُعتمد مباشرة.")}</p>}
+        {onBehalf && <p role="status" className="m-0 text-[13px] text-muted">{own ? tr("هذه إجازتك أنت: تُرسل طلباً وتنتظر موافقة المدير.") : tr("الإجازة المسجلة من الموارد البشرية تُعتمد مباشرة.")}</p>}
         {error && <div role="alert" className="rounded-lg bg-bad-bg px-3 py-2.5 text-bad">{error}</div>}
       </div>
     </Dialog>

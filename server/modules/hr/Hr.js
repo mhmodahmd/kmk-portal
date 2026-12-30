@@ -778,7 +778,9 @@ var Hr = {
 
   leaveCreate: function (ctx, p) {
     var emp = Staff.getOrThrow_(p.employeeId);
-    return Hr.createLeave_(ctx, emp, p, true);
+    // لا أحد يعتمد إجازته بنفسه: تسجيلها لنفسه طلب عادي ينتظر المدير أو السلسلة، ولو كان مدير النظام
+    var me = Staff.ofCtx_(ctx);
+    return Hr.createLeave_(ctx, emp, p, !(me && me.id === emp.id));
   },
 
   leaveAdminCancel: function (ctx, p) {

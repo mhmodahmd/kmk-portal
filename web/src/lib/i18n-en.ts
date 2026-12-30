@@ -513,6 +513,7 @@ const EN: Record<string, string> = {
   'تُحتسب أيام العمل فقط، وتُستثنى العطل الأسبوعية والرسمية.': 'Only working days count; weekends and public holidays are excluded.',
   'السبب (اختياري)': 'Reason (optional)',
   'الإجازة المسجلة من الموارد البشرية تُعتمد مباشرة.': 'Leave recorded by HR is approved immediately.',
+  'هذه إجازتك أنت: تُرسل طلباً وتنتظر موافقة المدير.': 'This is your own leave: it is sent as a request and waits for the manager’s approval.',
   'سُجّل الإضافي': 'Overtime recorded',
   'أُرسل طلب الإضافي': 'Overtime request sent',
   'تسجيل عمل إضافي': 'Record overtime',

@@ -499,3 +499,30 @@ test('everywhere: deleting a leave for good also ends its running chain', () => 
   eq([c.inbox(c.T.sara).length, c.srv.Db.get('workflow', 'WfInstances', l.wfInstanceId).status], [0, 'cancelled']);
   eq(c.ok('hr.me', {}, c.T.ahmad).leaves.length, 0);
 });
+
+test('everywhere: a leave HR records for themselves is a request that waits for the manager, never approved on the spot', () => {
+  const c = setup();
+  const day = (d) => ({ typeId: 'lt_annual', from: d, to: d, reason: 'سفر' });
+  // المسار المدمج: هدى بلا مدير مباشر، فتنتظر الموارد البشرية، ولا تبت فيها بنفسها
+  const own = c.ok('hr.leave.create', { employeeId: c.emp.huda.id, ...day('2026-11-22') }, c.T.huda);
+  eq([own.status, own.decidedBy, own.decidedAt], ['pending_hr', '', '']);
+  eq(c.fail('hr.leave.decide', { id: own.id, approve: true }, c.T.huda).code, 'FORBIDDEN');
+  // السلسلة الإجرائية: تنتظر مدير الشركة، ولا يملك صاحبها قرارها
+  c.ok('settings.update', { company: { name: 'كي ام كي', managerUserId: c.U.sara } }, c.A);
+  const t = c.sysTpl('اعتماد من المدير', [{ name: 'مدير الشركة', kind: 'approve', assignee: { type: 'company_manager' } }]);
+  c.ok('wf.binding.save', { requestType: 'hr.leave', templateId: t.id }, c.A);
+  const r = c.ok('hr.leave.create', { employeeId: c.emp.huda.id, ...day('2026-11-23') }, c.T.huda);
+  eq([r.status, !!r.wfInstanceId], ['in_chain', true]);
+  eq(c.fail('wf.act', { instanceId: r.wfInstanceId, action: 'approve' }, c.T.huda).code, 'FORBIDDEN');
+  eq(c.inbox(c.T.sara).filter((x) => x.refId === r.wfInstanceId).length, 1, 'the company manager is asked');
+  c.ok('wf.act', { instanceId: r.wfInstanceId, action: 'approve' }, c.T.sara);
+  eq(c.ok('hr.me', {}, c.T.huda).leaves.find((x) => x.id === r.id).status, 'approved');
+  // مدير النظام كذلك: إجازته هو تمر بالسلسلة
+  const boss = c.ok('hr.employee.save', { fullName: 'مدير النظام', jobTitle: 'مدير النظام', shiftId: c.shift.id, hireDate: '2026-01-01' }, c.A);
+  c.ok('hr.employee.account', { id: boss.id, action: 'link', userId: c.U.admin }, c.A);
+  const a = c.ok('hr.leave.create', { employeeId: boss.id, ...day('2026-11-24') }, c.A);
+  eq(a.status, 'in_chain');
+  eq(c.fail('wf.act', { instanceId: a.wfInstanceId, action: 'approve' }, c.A).code, 'FORBIDDEN');
+  // تسجيلها لموظف آخر كما كان: معتمدة مباشرة
+  eq(c.ok('hr.leave.create', { employeeId: c.emp.ahmad.id, ...day('2026-11-25') }, c.T.huda).status, 'approved');
+});

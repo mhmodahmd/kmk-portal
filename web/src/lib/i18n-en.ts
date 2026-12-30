@@ -125,6 +125,7 @@ const EN: Record<string, string> = {
   ' · الآن': ' · now',
   'فريقك فقط': 'Your team only',
   'كل الموظفين': 'All employees',
+  'كل السنوات': 'All years',
   'ابحث بالاسم': 'Search by name',
   'تصفية حسب الحالة': 'Filter by status',
   'لا أحد في هذه الحالة': 'No one in this status',
